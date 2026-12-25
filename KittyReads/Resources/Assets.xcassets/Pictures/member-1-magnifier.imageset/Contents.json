@@ -1,0 +1,15 @@
+{
+  "images": [
+    {
+      "filename": "member-1-magnifier.svg",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "properties": {
+    "preserves-vector-representation": true
+  }
+}
