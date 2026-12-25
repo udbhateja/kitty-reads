@@ -11,6 +11,9 @@ actor FakeBackend: Backend {
     /// The JSON body of each call, in order, with its function name.
     /// For tests that check what would be sent to the server.
     private(set) var sentBodies: [(function: String, body: Data)] = []
+    /// The name the last guest login sent.
+    private(set) var guestName: String?
+    private var signInError: AppError?
 
     init(signedIn: Bool = true) {
         userID = signedIn ? UUID() : nil
@@ -28,7 +31,14 @@ actor FakeBackend: Backend {
 
     func currentUserID() async -> UUID? { userID }
 
+    /// Makes the next guest logins fail with `error`. Nil works again.
+    func setSignInError(_ error: AppError?) {
+        signInError = error
+    }
+
     func signInAsGuest(name: String) async throws -> UUID {
+        if let signInError { throw signInError }
+        guestName = name
         let id = UUID()
         userID = id
         return id

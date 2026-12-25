@@ -89,7 +89,8 @@ struct SearchBar: View {
 
 /// The pink button at the end of a bar: full height, no cut corners.
 /// Turned off: `quiet` with `inkSoft` text. Loading keeps the pink.
-private struct BarButtonStyle: ButtonStyle {
+/// Login's name bar uses it too.
+struct BarButtonStyle: ButtonStyle {
     let isLoading: Bool
 
     func makeBody(configuration: Configuration) -> some View {
