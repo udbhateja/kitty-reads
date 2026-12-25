@@ -541,6 +541,21 @@ final class FingerWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
     }
 }
 
+/// Where the end of a page's text is on the screen. No views here, so it can be tested.
+nonisolated enum PageEnd {
+    /// Points of empty room showing under the end of the text. Below 0 while the end is further down.
+    ///
+    /// A short page's content is as tall as the screen, however little text it has.
+    /// There `textEnd`, asked from the page itself, says where the text really ends.
+    static func room(offset: CGFloat, screen: CGFloat, content: CGFloat, textEnd: CGFloat?) -> CGFloat {
+        var end = content
+        if let textEnd, content <= screen + 0.5 {
+            end = min(textEnd, content)
+        }
+        return offset + screen - end
+    }
+}
+
 /// Watches Readium's pages: one web view per book file.
 ///
 /// - Gives each page its room at the top: the big header's at the start of a chapter,
@@ -568,6 +583,8 @@ private final class PageWatcher {
         weak var scrollView: UIScrollView?
         var top: CGFloat
         var bottom: CGFloat
+        /// Points from the top of the page to the end of its text. Only for a chapter's last file.
+        var textEnd: CGFloat?
         var observations: [NSKeyValueObservation]
     }
     private var watched: [ObjectIdentifier: Page] = [:]
@@ -588,7 +605,7 @@ private final class PageWatcher {
         // A one-screen page, like the cover, shows both wherever it rests. Turning
         // back onto it leaves it scrolled down a little.
         if page.contentSize.height <= page.bounds.height { return (true, true) }
-        return (top: page.contentOffset.y <= 1, end: Self.room(underTextOf: page) >= -1)
+        return (top: page.contentOffset.y <= 1, end: Self.room(underTextOf: page, textEnd: nil) >= -1)
     }
 
     /// The book file on screen now.
@@ -603,9 +620,13 @@ private final class PageWatcher {
             .first { $0.convert($0.bounds, to: root).contains(middle) }
     }
 
-    /// Points from the end of the text to the bottom of the screen. Below 0 while the end is further down.
-    private static func room(underTextOf scrollView: UIScrollView) -> CGFloat {
-        scrollView.contentOffset.y + scrollView.bounds.height - scrollView.contentSize.height
+    private static func room(underTextOf scrollView: UIScrollView, textEnd: CGFloat?) -> CGFloat {
+        PageEnd.room(
+            offset: scrollView.contentOffset.y,
+            screen: scrollView.bounds.height,
+            content: scrollView.contentSize.height,
+            textEnd: textEnd
+        )
     }
 
     func update() {
@@ -625,6 +646,8 @@ private final class PageWatcher {
             let endsChapter = file.map(chapterEndFiles.contains) ?? false
             let bottom = endsChapter ? max(insets.chapterEnd, ReaderInsets.gapUnderPage) : ReaderInsets.gapUnderPage
             watch(webView.scrollView, top: top, bottom: bottom)
+            // Asked again on every update: a new text size moves the end.
+            if endsChapter { findTextEnd(of: webView) }
             if let file, file == currentFile.map(Self.withoutFragment) {
                 current = webView.scrollView
                 if webView.scrollView.alpha > 0 { showPage() }
@@ -633,6 +656,28 @@ private final class PageWatcher {
         }
         report()
     }
+
+    /// Asks the page where its text ends, so "Next chapter" shows on a short page
+    /// without a scroll. Until it answers, the page's full height counts.
+    private func findTextEnd(of webView: WKWebView) {
+        webView.evaluateJavaScript(Self.textEndScript) { [weak self, weak webView] value, _ in
+            guard let self, let scrollView = webView?.scrollView, let end = value as? Double else { return }
+            let id = ObjectIdentifier(scrollView)
+            guard watched[id]?.textEnd != end else { return }
+            watched[id]?.textEnd = end
+            if scrollView === current { report() }
+        }
+    }
+
+    /// Points from the top of the page to the end of its last line, or null while it loads.
+    private static let textEndScript = """
+    (() => {
+      if (document.readyState !== "complete" || !document.body) return null;
+      const range = document.createRange();
+      range.selectNodeContents(document.body);
+      return range.getBoundingClientRect().bottom + window.scrollY;
+    })()
+    """
 
     /// Readium makes a new page with its spinner before it tells the app anything.
     /// So for a short while, look for new pages often.
@@ -699,7 +744,8 @@ private final class PageWatcher {
         let scrolled = current.contentOffset.y + current.contentInset.top
         if scroll.scrolled != scrolled { scroll.scrolled = scrolled }
         let isDrawn = current.alpha > 0 && current.contentSize.height > 0
-        let endRoom = isDrawn ? min(max(Self.room(underTextOf: current), 0), insets.chapterEnd) : 0
+        let textEnd = watched[ObjectIdentifier(current)]?.textEnd
+        let endRoom = isDrawn ? min(max(Self.room(underTextOf: current, textEnd: textEnd), 0), insets.chapterEnd) : 0
         if scroll.endRoom != endRoom { scroll.endRoom = endRoom }
     }
 

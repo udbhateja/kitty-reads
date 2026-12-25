@@ -171,6 +171,28 @@ struct HeaderPositionTests {
     }
 }
 
+// MARK: - Room under the text
+
+struct PageEndTests {
+    @Test(arguments: [
+        // A short page: its content is as tall as the screen, but the text ends at 36.
+        (-171.0, 628.0, 628.0, 36.0, 421.0),
+        // Its text nearly fills the screen: the end is still further down.
+        (-171.0, 628.0, 628.0, 500.0, -43.0),
+        // The page hasn't said where its text ends yet: its full height counts.
+        (-171.0, 628.0, 628.0, nil, -171.0),
+        // A long page counts its full height.
+        (0.0, 628.0, 2_000.0, 1_960.0, -1_372.0),
+        (1_442.0, 628.0, 2_000.0, 1_960.0, 70.0),
+    ])
+    func roomUnderTheText(offset: Double, screen: Double, content: Double, textEnd: Double?, room: Double) {
+        let textEnd = textEnd.map { CGFloat($0) }
+        let found = PageEnd.room(offset: offset, screen: screen, content: content, textEnd: textEnd)
+        // As a Double: #expect doesn't turn CGFloat into Double by itself.
+        #expect(Double(found) == room)
+    }
+}
+
 // MARK: - Reader: progress, list, skip and "Aa"
 
 @MainActor

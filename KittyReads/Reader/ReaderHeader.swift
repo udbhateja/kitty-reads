@@ -115,6 +115,8 @@ private struct TopRow: View {
     let onThinHeight: (CGFloat) -> Void
     let onTopRowHeight: (CGFloat) -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             // Both rows are always laid out, so the thin bar's height is known
@@ -157,11 +159,19 @@ private struct TopRow: View {
     }
 
     private var overScene: some View {
-        HeaderRow(color: scene.topInk, onBack: onBack, textSize: textSize, onTextSize: onTextSize) {
+        // With very large text the words don't fit beside the arrow and "Aa",
+        // so they go under them, in full.
+        HeaderRow(
+            color: scene.topInk,
+            onBack: onBack,
+            textSize: textSize,
+            onTextSize: onTextSize,
+            middleBelow: dynamicTypeSize.isAccessibilitySize
+        ) {
             // "No chapter name: book name on the band, author in the top row."
             Text(chapter.name.isEmpty ? (book.author ?? "") : book.title)
                 .textStyle(.label)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .allowsHitTesting(false)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onTopRowHeight($0) }
@@ -175,37 +185,60 @@ private struct TopRow: View {
 }
 
 /// Back arrow, something in the middle, and the "Aa" box. 54 pt high at least.
+/// With `middleBelow` the middle gets its own line under the other two.
 private struct HeaderRow<Middle: View>: View {
     let color: Color
     let onBack: () -> Void
     var textSize: BookTextSize?
     var onTextSize: (() -> Void)?
+    var middleBelow = false
     @ViewBuilder let middle: Middle
 
     @ScaledMetric(relativeTo: .title) private var arrowSize: CGFloat = 22
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: arrowSize, weight: .bold))
-                    .frame(minWidth: Spacing.minTouch, minHeight: 48)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Back")
-
-            middle
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 12)
-
-            if let textSize, let onTextSize {
-                TextSizeBox(size: textSize, action: onTextSize)
+        Group {
+            if middleBelow {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        back
+                        Spacer()
+                        textSizeBox
+                    }
+                    middle
+                        .padding(.leading, Spacing.screenEdge - 8)
+                        .padding(.bottom, 4)
+                }
+            } else {
+                HStack(spacing: 4) {
+                    back
+                    middle
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 12)
+                    textSizeBox
+                }
             }
         }
         .foregroundStyle(color)
         .padding(.leading, 8)
         .padding(.trailing, 16)
         .frame(minHeight: Size.thinHeader)
+    }
+
+    private var back: some View {
+        Button(action: onBack) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: arrowSize, weight: .bold))
+                .frame(minWidth: Spacing.minTouch, minHeight: 48)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Back")
+    }
+
+    @ViewBuilder private var textSizeBox: some View {
+        if let textSize, let onTextSize {
+            TextSizeBox(size: textSize, action: onTextSize)
+        }
     }
 }
 
@@ -373,11 +406,19 @@ struct BookNameHeader: View {
     var onTextSize: (() -> Void)?
     let onBack: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        HeaderRow(color: .onColor, onBack: onBack, textSize: textSize, onTextSize: onTextSize) {
+        HeaderRow(
+            color: .onColor,
+            onBack: onBack,
+            textSize: textSize,
+            onTextSize: onTextSize,
+            middleBelow: dynamicTypeSize.isAccessibilitySize
+        ) {
             Text(title)
                 .textStyle(.label)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         }
         .padding(.bottom, TornEdge.depth)

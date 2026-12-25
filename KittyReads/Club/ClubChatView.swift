@@ -160,7 +160,7 @@ private struct FriendMessage: View {
         }
         .padding(.horizontal, Spacing.screenEdge)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(name), Chapter \(chapter). \(text)")
+        .accessibilityLabel("\(name), at Chapter \(chapter). \(text)")
     }
 
     private var nameLine: some View {
@@ -174,7 +174,7 @@ private struct FriendMessage: View {
     }
 
     private var chapterLabel: some View {
-        Text("Chapter \(chapter)")
+        Text("at Chapter \(chapter)")
             .textStyle(.hint)
             .foregroundStyle(Color.inkSoft)
             .lineLimit(1)
