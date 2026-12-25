@@ -209,6 +209,20 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         return chapters.last(where: { $0.startFile <= index })?.number ?? 1
     }
 
+    /// The chapter a place in the story is in, for the AI member.
+    ///
+    /// Unlike `chapter(at:)`, a file before Chapter 1 gives nil: the cover, the title page,
+    /// and a preface in its own file, which may tell the ending. Counted in the same list
+    /// of files as the chapters, so a hidden "Contents" can't shift it.
+    /// - Parameter href: the file the place is in. A "#fragment" at the end is fine.
+    /// - Returns: nil before Chapter 1, when the file is not part of the book, or is hidden like "Contents".
+    func storyChapter(at href: String) -> Int? {
+        guard let index = files.firstIndex(of: Self.file(href)),
+              let first = chapters.first, index >= first.startFile
+        else { return nil }
+        return chapter(at: href)
+    }
+
     // MARK: Shared files
 
     /// The file's place among the book's files, when its chapter's file holds several of

@@ -340,6 +340,21 @@ struct HomeModelTests {
         #expect(model.removeFailed)
     }
 
+    /// Ticket 4.10: the strip doesn't wait for the next remove to go away.
+    @Test func leavingHomeClearsTheRemoveError() async {
+        let book = ShelfBook(id: "gutenberg-1", title: "Emma", author: nil, file: URL.temporaryDirectory)
+        let shelf = ListShelf(list: [book])
+        shelf.removeFails = true
+        let model = home(shelf: shelf)
+        await model.loadBooks()
+        await model.remove(book)
+
+        model.leave()
+
+        #expect(!model.removeFailed)
+        #expect(model.books == [book])
+    }
+
     @Test func theRemoveMessageNamesTheClubOnlyForItsBook() {
         #expect(!RemoveWords.text(clubBook: false).contains("Get the book"))
         #expect(RemoveWords.text(clubBook: true).hasSuffix("Your club will show “Get the book” again."))

@@ -56,7 +56,7 @@ nonisolated struct ReadiumBookTextLoader: BookTextLoader {
             ))
         }
 
-        let chapterTexts = BookText.chapters(from: paragraphs, readingOrder: readingOrder, chapters: chapters)
+        let chapterTexts = BookText.chapters(from: paragraphs, chapters: chapters)
         guard !chapterTexts.isEmpty else { throw LoadError.noText }
 
         return BookText(

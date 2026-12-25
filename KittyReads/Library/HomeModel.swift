@@ -64,6 +64,11 @@ final class HomeModel {
         await loadBooks()
     }
 
+    /// Home went away. A failed remove isn't said again when it comes back.
+    func leave() {
+        removeFailed = false
+    }
+
     func loadClubs() async {
         await clubs.load()
     }

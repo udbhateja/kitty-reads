@@ -52,6 +52,55 @@ struct AnswerServiceTests {
         }
     }
 
+    /// Ticket 4.10: a preface in its own file between "Contents" and Chapter 1 often tells the
+    /// ending. A reader on Chapter 1 asks about the story so far: none of it is sent.
+    @Test func prefaceBeforeChapter1IsNeverSent() async throws {
+        let readingOrder = ["cover.xhtml", "title.xhtml", "contents.xhtml", "preface.xhtml", "ch1.xhtml", "ch2.xhtml"]
+        let chapters = BookChapters(
+            readingOrder: readingOrder,
+            tableOfContents: [
+                .init(title: "A Book", href: "title.xhtml"),
+                .init(title: "Contents", href: "contents.xhtml"),
+                .init(title: "Chapter I.", href: "ch1.xhtml"),
+                .init(title: "Chapter II.", href: "ch2.xhtml"),
+            ],
+            bookTitle: "A Book"
+        )
+        let paragraphs = [
+            ("title.xhtml", "A Book"),
+            ("contents.xhtml", "Chapter I."),
+            ("preface.xhtml", "In the end the gardener Kesh is unmasked as the poisoner."),
+            ("ch1.xhtml", "Mira carried a brass lantern into the first room."),
+            ("ch2.xhtml", "In the second room Arun was playing the violin."),
+        ].map { BookText.Paragraph(file: $0.0, text: $0.1) }
+        let book = BookIndex(BookText(
+            title: "A Book", author: nil, language: "English",
+            chapters: BookText.chapters(from: paragraphs, chapters: chapters)
+        ))
+        // The search would pick the preface first, if it could.
+        let fake = try await backend(searchText: "Who did it? gardener Kesh unmasked lantern")
+
+        for wantsOverview in [false, true] {
+            _ = try await ServerAnswerService(server: fake).answer(
+                ReaderQuestion(text: "Who did it?", reachedChapter: 1, wantsOverview: wantsOverview),
+                in: book
+            )
+        }
+
+        let sent = await fake.sentBodies
+        #expect(sent.count == 4)
+        for (function, body) in sent {
+            let text = String(decoding: body, as: UTF8.self).lowercased()
+            for word in ["gardener", "kesh", "unmasked", "poisoner"] {
+                #expect(!text.contains(word), "\(function) sent “\(word)” from the preface")
+            }
+        }
+        for (_, body) in sent.filter({ $0.function == "ask" }) {
+            let ask = try JSONDecoder().decode(SentAsk.self, from: body)
+            #expect(ask.passages == [SentPassage(chapter: 1, text: "Mira carried a brass lantern into the first room.")])
+        }
+    }
+
     @Test func selectedLinesPassageIsSent() async throws {
         let fake = try await backend(searchText: "Why does this matter?")
         let line = BookPassage(chapter: 1, text: "Mira carried a brass lantern")

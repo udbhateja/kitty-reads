@@ -46,15 +46,12 @@ nonisolated extension BookText {
     /// - each chapter's title at its start. Joined to the first sentence, a quote read
     ///   "Mr. Sherlock Holmes Mr. Sherlock Holmes, who was…".
     ///
+    /// Which file is which chapter comes from `BookChapters` alone, so both count the same
+    /// list of files. Counting the reading order here too, with "Contents" still in it, once
+    /// let the file just before Chapter 1, like a preface, through as Chapter 1.
+    ///
     /// No Readium types here, so it can be tested with plain strings.
-    /// - Parameter readingOrder: the book's files in reading order, written like `Paragraph.file`.
-    static func chapters(
-        from paragraphs: [Paragraph],
-        readingOrder: [String],
-        chapters: BookChapters
-    ) -> [ChapterText] {
-        let files = readingOrder.map(Self.file)
-        let firstFile = chapters.chapters.first?.startFile ?? 0
+    static func chapters(from paragraphs: [Paragraph], chapters: BookChapters) -> [ChapterText] {
         var start = paragraphs.lastIndex(where: { isStartMarker($0.text) }).map { $0 + 1 } ?? 0
         if let story = firstChapterStart(in: paragraphs[start...], chapters: chapters) {
             start = story
@@ -63,9 +60,7 @@ nonisolated extension BookText {
         var found: [(chapter: Int, paragraphs: [Paragraph])] = []
         for var paragraph in paragraphs[start...] {
             if isEndMarker(paragraph.text) { break }
-            guard let file = files.firstIndex(of: Self.file(paragraph.file)), file >= firstFile,
-                  let chapter = chapters.chapter(at: paragraph.file)
-            else { continue }
+            guard let chapter = chapters.storyChapter(at: paragraph.file) else { continue }
 
             let text = paragraph.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.isEmpty || isLicenseHeading(text) { continue }

@@ -336,23 +336,33 @@ struct EPUBReader: UIViewControllerRepresentable {
 
         /// Where a file holds several chapters, asks the page how far it has been read.
         /// Only once it has been still a moment: while it loads, everything looks near the top.
+        ///
+        /// Asked once more when the page gives nothing, such as while it is still loading.
+        /// The page only moves when the reader scrolls, so without a second try a reader who
+        /// asks before scrolling would get "the book doesn't tell" about their chapter.
         private func findReading(in href: String) {
             readCheck?.cancel()
             guard followsReading(href) else { return }
             readCheck = Task { [weak self] in
-                do {
-                    try await Task.sleep(for: .milliseconds(600))
-                } catch {
-                    return // The page moved again.
-                }
-                guard let navigator = self?.navigator else { return }
-                if case .success(let value) = await navigator.evaluateJavaScript(Self.readingScript),
-                   let found = value as? [Any], found.count == 2,
-                   let paragraph = found[0] as? Int, let starts = found[1] as? [String] {
-                    self?.onRead(href, paragraph, starts)
+                for wait in Self.readingWaits {
+                    do {
+                        try await Task.sleep(for: wait)
+                    } catch {
+                        return // The page moved again.
+                    }
+                    guard let navigator = self?.navigator else { return }
+                    if case .success(let value) = await navigator.evaluateJavaScript(Self.readingScript),
+                       let found = value as? [Any], found.count == 2,
+                       let paragraph = found[0] as? Int, let starts = found[1] as? [String] {
+                        self?.onRead(href, paragraph, starts)
+                        return
+                    }
                 }
             }
         }
+
+        /// How long to wait before each try of `readingScript`.
+        private static let readingWaits: [Duration] = [.milliseconds(600), .milliseconds(1500)]
 
         /// Gives [number of the last paragraph that ends on the screen or above it, the starts
         /// of the last few such paragraphs], or null. A start is lowercase letters and digits.

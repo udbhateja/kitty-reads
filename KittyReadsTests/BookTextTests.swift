@@ -103,7 +103,6 @@ struct BookTextChaptersTests {
                 paragraph("license.xhtml", "THE FULL PROJECT GUTENBERG™ LICENSE"),
                 paragraph("license.xhtml", "Please read this."),
             ],
-            readingOrder: readingOrder,
             chapters: chapters
         )
 
@@ -121,7 +120,6 @@ struct BookTextChaptersTests {
                 paragraph("ch2.xhtml", "*** END OF THIS PROJECT GUTENBERG EBOOK A BOOK ***"),
                 paragraph("ch2.xhtml", "Section 1. General terms."),
             ],
-            readingOrder: readingOrder,
             chapters: chapters
         )
         #expect(result == [ChapterText(chapter: 2, text: "The end of the story.")])
@@ -130,7 +128,6 @@ struct BookTextChaptersTests {
     @Test func bookWithoutGutenbergLinesKeepsAllItsChapters() {
         let result = BookText.chapters(
             from: [paragraph("ch1.xhtml", "One."), paragraph("ch2.xhtml#part", "Two.")],
-            readingOrder: readingOrder,
             chapters: chapters
         )
         #expect(result.map(\.chapter) == [1, 2])
@@ -139,7 +136,6 @@ struct BookTextChaptersTests {
     @Test func fileNotInTheBookIsSkipped() {
         let result = BookText.chapters(
             from: [paragraph("ch1.xhtml", "One."), paragraph("other.xhtml", "Not part of the book.")],
-            readingOrder: readingOrder,
             chapters: chapters
         )
         #expect(result == [ChapterText(chapter: 1, text: "One.")])
@@ -159,7 +155,6 @@ struct BookTextChaptersTests {
         for title in [["Chapter 1.\nMr. Sherlock Holmes"], ["CHAPTER 1", "Mr. Sherlock Holmes"]] {
             let result = BookText.chapters(
                 from: (title + ["Mr. Sherlock Holmes, who was usually very late."]).map { paragraph("h-3.xhtml", $0) },
-                readingOrder: ["h-3.xhtml"],
                 chapters: chapters
             )
             #expect(result == [ChapterText(chapter: 1, text: "Mr. Sherlock Holmes, who was usually very late.")])
@@ -180,7 +175,6 @@ struct BookTextChaptersTests {
                 paragraph("a.xhtml", "She is the woman.", "#c1-box > p"),
                 paragraph("a.xhtml", "A Letter", "#c1-box > h3:nth-child(4)"),
             ],
-            readingOrder: ["a.xhtml"],
             chapters: chapters
         )
         #expect(result == [ChapterText(chapter: 1, text: "She is the woman.\n\nA Letter")])
@@ -203,7 +197,7 @@ struct BookTextChaptersTests {
             paragraph("h-0.xhtml", "Mr. Bennet called.", "html > body > p:nth-child(4)"),
         ]
 
-        let result = BookText.chapters(from: paragraphs, readingOrder: ["h-0.xhtml"], chapters: chapters)
+        let result = BookText.chapters(from: paragraphs, chapters: chapters)
 
         #expect(result == [ChapterText(chapter: 1, holdsSeveral: true, text: "It is a truth.\n\nMr. Bennet called.")])
     }
@@ -228,7 +222,7 @@ struct BookTextChaptersTests {
             paragraph("h-1.xhtml", "When the ladies removed.", "html > body > p"),
         ]
 
-        let result = BookText.chapters(from: paragraphs, readingOrder: readingOrder, chapters: chapters)
+        let result = BookText.chapters(from: paragraphs, chapters: chapters)
 
         #expect(result == [
             ChapterText(chapter: 1, text: "It is a truth."),
@@ -236,6 +230,51 @@ struct BookTextChaptersTests {
         ])
         // The heading is found by its title too, when the page doesn't say where it is.
         let plain = paragraphs.map { BookText.Paragraph(file: $0.file, text: $0.text) }
-        #expect(BookText.chapters(from: plain, readingOrder: readingOrder, chapters: chapters) == result)
+        #expect(BookText.chapters(from: plain, chapters: chapters) == result)
+    }
+
+    // MARK: Ticket 4.10: front matter before Chapter 1
+
+    /// A preface with no contents entry of its own, in its own file between "Contents" and
+    /// Chapter 1. "Contents" is hidden from the reader, which once made the two sides count
+    /// files differently, and the preface went to Sarvam as Chapter 1.
+    /// Both ways a Gutenberg book lays this out: "Contents" in its own file, or with the title.
+    @Test(arguments: [
+        ["cover.xhtml", "title.xhtml", "contents.xhtml", "preface.xhtml", "ch1.xhtml", "ch2.xhtml"],
+        ["cover.xhtml", "contents.xhtml", "preface.xhtml", "ch1.xhtml", "ch2.xhtml"],
+    ])
+    func prefaceBetweenContentsAndChapter1IsLeftOut(readingOrder: [String]) {
+        let chapters = BookChapters(
+            readingOrder: readingOrder,
+            tableOfContents: (readingOrder.contains("title.xhtml") ? [.init(title: "A Book", href: "title.xhtml")] : []) + [
+                .init(title: "Contents", href: "contents.xhtml"),
+                .init(title: "Chapter I.", href: "ch1.xhtml#c1"),
+                .init(title: "Chapter II.", href: "ch2.xhtml#c2"),
+            ],
+            bookTitle: "A Book"
+        )
+        let paragraphs = [
+            paragraph("cover.xhtml", "A Book"),
+            paragraph("title.xhtml", "A Book"),
+            paragraph("contents.xhtml", "Chapter II. The Wedding"),
+            paragraph("preface.xhtml", "PREFACE"),
+            paragraph("preface.xhtml", "Few readers will be surprised that in the end they marry."),
+            paragraph("ch1.xhtml", "Chapter I."),
+            paragraph("ch1.xhtml", "It is a truth."),
+            paragraph("ch2.xhtml", "Chapter II."),
+            paragraph("ch2.xhtml", "Mr. Bennet called."),
+        ]
+
+        let result = BookText.chapters(from: paragraphs, chapters: chapters)
+
+        #expect(result == [
+            ChapterText(chapter: 1, text: "It is a truth."),
+            ChapterText(chapter: 2, text: "Mr. Bennet called."),
+        ])
+        #expect(chapters.storyChapter(at: "preface.xhtml") == nil)
+        #expect(chapters.storyChapter(at: "contents.xhtml") == nil)
+        #expect(chapters.storyChapter(at: "ch1.xhtml#c1") == 1)
+        // The reader still counts the preface as Chapter 1, for its header and progress.
+        #expect(chapters.chapter(at: "preface.xhtml") == 1)
     }
 }

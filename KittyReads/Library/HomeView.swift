@@ -78,6 +78,8 @@ struct HomeView: View {
         .task(id: findModel.downloads.onPhoneCount) { await model.loadBooks() }
         // Runs again when Home comes back, and when the internet comes back.
         .task(id: model.isOnline) { await model.loadClubs() }
+        // Opening a book, a club or Settings: "That didn't work." is gone on the way back.
+        .onDisappear { model.leave() }
         .onChange(of: opened) { swiped = nil }
         .navigationDestination(item: $opened) { destination in
             switch destination {
