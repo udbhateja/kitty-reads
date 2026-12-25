@@ -1,0 +1,142 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "solid": "srgb:1.00000,0.77255,0.12157,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.08235,0.09020,0.16863,1.00000"
+      }
+    },
+    {
+      "appearance": "tinted",
+      "value": {
+        "solid": "srgb:0.00000,0.00000,0.00000,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "book",
+      "layers": [
+        {
+          "name": "book",
+          "glass": true,
+          "image-name-specializations": [
+            {
+              "value": "3-book-light.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "3-book-dark.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "3-book-tinted.svg"
+            }
+          ]
+        }
+      ],
+      "position": {
+        "scale": 1,
+        "translation-in-points": [
+          0,
+          -40
+        ]
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "middle friend",
+      "layers": [
+        {
+          "name": "middle friend",
+          "glass": true,
+          "image-name-specializations": [
+            {
+              "value": "2-middle-friend-light.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "2-middle-friend-dark.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "2-middle-friend-tinted.svg"
+            }
+          ]
+        }
+      ],
+      "position": {
+        "scale": 1,
+        "translation-in-points": [
+          0,
+          -40
+        ]
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "friends",
+      "layers": [
+        {
+          "name": "friends",
+          "glass": true,
+          "image-name-specializations": [
+            {
+              "value": "1-friends-light.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "1-friends-dark.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "1-friends-tinted.svg"
+            }
+          ]
+        }
+      ],
+      "position": {
+        "scale": 1,
+        "translation-in-points": [
+          0,
+          -40
+        ]
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}
