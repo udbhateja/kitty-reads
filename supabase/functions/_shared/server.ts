@@ -8,6 +8,7 @@ const LIMITS = {
   ask: { user: 50, app: 250 },
   hear: { user: 50, app: 250 },
   speak: { user: 50, app: 100 }, // Lower, because reading aloud costs the most.
+  recap: { user: 1, app: 5 }, // A meeting recap costs the most: ₹0.59 a minute of audio.
 };
 
 /** An error the app can read: { "error": code }. */
@@ -27,11 +28,16 @@ export function serveJson(
   handler: (body: unknown, userId: string) => Promise<unknown>,
   maxBodyLength = 100_000,
 ) {
+  serveRequest(async (req, userId) => handler(await readJson(req, maxBodyLength), userId));
+}
+
+/** Like serveJson, but the handler reads the request itself. The reply is still JSON. */
+export function serveRequest(handler: (req: Request, userId: string) => Promise<unknown>) {
   Deno.serve(async (req) => {
     try {
       if (req.method !== "POST") throw new HttpError(405, "post_only");
       const userId = await signedInUser(req);
-      return Response.json(await handler(await readBody(req, maxBodyLength), userId));
+      return Response.json(await handler(req, userId));
     } catch (error) {
       if (error instanceof HttpError) {
         return Response.json({ error: error.code }, { status: error.status });
@@ -42,7 +48,7 @@ export function serveJson(
   });
 }
 
-async function readBody(req: Request, maxLength: number): Promise<unknown> {
+export async function readJson(req: Request, maxLength: number): Promise<unknown> {
   const text = await req.text();
   if (text.length > maxLength) throw new HttpError(413, "too_long");
   try {
@@ -73,19 +79,34 @@ async function signedInUser(req: Request): Promise<string> {
 
 /** Counts one AI use. Throws 429 with "user_limit" or "app_limit" when the day's limit is reached. */
 export async function takeAIUse(userId: string, kind: keyof typeof LIMITS) {
-  const reply = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/take_ai_use`, {
+  const result = await serverRpc("take_ai_use", {
+    for_user: userId,
+    use_kind: kind,
+    user_limit: LIMITS[kind].user,
+    app_limit: LIMITS[kind].app,
+  });
+  if (result !== "ok") throw new HttpError(429, result);
+}
+
+/** Reads rows with the server's key, which skips the access rules. `query` is PostgREST's: "table?select=...". */
+export async function serverSelect(query: string): Promise<unknown[]> {
+  const reply = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/${query}`, {
+    headers: { apikey: supabaseKey("SUPABASE_SECRET_KEYS") },
+  });
+  if (!reply.ok) throw new Error(`Reading ${query.split("?")[0]} failed: ${reply.status}`);
+  return await reply.json();
+}
+
+/** Runs one of the database functions that only our server may run, and returns its result. */
+export async function serverRpc(name: string, args: Record<string, unknown>): Promise<unknown> {
+  const reply = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: supabaseKey("SUPABASE_SECRET_KEYS") },
-    body: JSON.stringify({
-      for_user: userId,
-      use_kind: kind,
-      user_limit: LIMITS[kind].user,
-      app_limit: LIMITS[kind].app,
-    }),
+    body: JSON.stringify(args),
   });
-  if (!reply.ok) throw new Error(`Limit check failed: ${reply.status}`);
-  const result = await reply.json();
-  if (result !== "ok") throw new HttpError(429, result);
+  if (!reply.ok) throw new Error(`${name} failed: ${reply.status}`);
+  const result = await reply.text();
+  return result ? JSON.parse(result) : null;
 }
 
 // Input checks. Each one throws 400 with the name of the bad field.
