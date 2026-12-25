@@ -1,0 +1,42 @@
+# Secrets: never commit API keys
+.env
+.env.*
+!.env.example
+Secrets.xcconfig
+Secrets.plist
+*.pem
+*.p8
+
+# macOS
+.DS_Store
+
+# Xcode / Swift
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.build/
+.swiftpm/
+*.ipa
+*.dSYM.zip
+
+# Backend, if we add one
+node_modules/
+__pycache__/
+.venv/
+
+# Working files: kept on this Mac, not needed to build or run the app
+/SPEC.md
+/DESIGN.md
+/CLAUDE.md
+/CLAUDE.local.md
+/.claude/
+/Claude outputs/
+/design/
+/design-assets/
+/evals/
+/supabase/tests/
+
+# Supabase local files
+/supabase/.temp/
+/supabase/.branches/
