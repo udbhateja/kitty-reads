@@ -1,0 +1,90 @@
+// POST /functions/v1/ask
+// Answers a question about the book, using only passages from chapters the reader has reached.
+//
+// In:  { bookTitle, author?, chapter, language, question, selectedLine?: { chapter, text },
+//        passages: [{ chapter, text }], history?: [{ from: "reader" | "member", text }] }
+//      `language` comes from translate-question, which runs first.
+// Out: { kind: "answer" | "spoiler" | "not_found", answer, voiceText,
+//        quote: { chapter, text } | null, suggestions: two strings, or none if they were bad }
+//
+// `answer` is in English letters, for the chat. `voiceText` is only for the voice.
+
+import { isEnglishLetters, isLanguage, isOwnLetters, LANGUAGES } from "../_shared/languages.ts";
+import { askSarvam, BadReply, field, isWhole } from "../_shared/sarvam.ts";
+import {
+  chapterNumber, chatHistory, HttpError, list, object, serveJson, takeAIUse, text,
+} from "../_shared/server.ts";
+import { MAX_VOICE_TEXT } from "../_shared/voice.ts";
+import { numberLines, type Passage } from "./lines.ts";
+import { ANSWER_SCHEMA, answerMessages } from "./prompt.ts";
+
+serveJson(async (input, userId) => {
+  const body = object(input, "body");
+  const chapter = chapterNumber(body.chapter, "chapter");
+  const language = body.language;
+  if (!isLanguage(language)) throw new HttpError(400, "bad_language");
+  const selected = body.selectedLine ? passage(body.selectedLine, "selectedLine", chapter) : null;
+  const passages = list(body.passages, "passages", 10).map((item) => passage(item, "passages", chapter));
+  const lines = numberLines(selected ? [selected, ...passages] : passages);
+  const messages = answerMessages({
+    bookTitle: text(body.bookTitle, "bookTitle", 300),
+    author: body.author ? text(body.author, "author", 200) : null,
+    chapter,
+    language,
+    question: text(body.question, "question", 1000),
+    selectedLine: selected?.text ?? null,
+    history: chatHistory(body.history),
+  }, lines);
+
+  await takeAIUse(userId, "ask");
+
+  return await askSarvam({
+    name: "book_answer",
+    schema: ANSWER_SCHEMA,
+    messages,
+    maxTokens: 2500,
+    check: (json, lastTry) => {
+      const kind = field(json, "kind");
+      const answer = field(json, "answer");
+      const voiceText = field(json, "voiceText");
+
+      if (!["answer", "spoiler", "not_found"].includes(kind)) throw new BadReply("unknown kind");
+      if (!isEnglishLetters(answer)) throw new BadReply("answer must use English letters only");
+      if (!isOwnLetters(voiceText, language)) {
+        throw new BadReply(`voiceText must be in ${LANGUAGES[language].letters} letters`);
+      }
+      if (!isWhole(answer) || !isWhole(voiceText)) {
+        throw new BadReply("answer and voiceText must be whole sentences, with no double quotation marks inside");
+      }
+      if (voiceText.length > MAX_VOICE_TEXT) throw new BadReply("voiceText must be under 80 words");
+      // A good answer matters more than the suggestions, so the last try can go without them.
+      const suggestions = usableSuggestions(json.suggestions);
+      if (!suggestions && !lastTry) throw new BadReply("suggestions must be 2 questions in English letters");
+
+      const line = kind === "answer" ? lines.find((item) => item.number === json.line) : undefined;
+      if (kind === "answer" && !line) throw new BadReply("line must be the number of a BOOK LINE");
+
+      return {
+        kind,
+        answer,
+        voiceText,
+        quote: line ? { chapter: line.chapter, text: line.text } : null,
+        suggestions: suggestions ?? [],
+      };
+    },
+  });
+});
+
+function usableSuggestions(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const good = value.every((item) => typeof item === "string" && isWhole(item) && isEnglishLetters(item));
+  return good ? value.map((item) => item.trim()) : null;
+}
+
+// The no-spoiler rule in code: a passage from a later chapter stops the whole request.
+function passage(value: unknown, name: string, readerChapter: number): Passage {
+  const item = object(value, name);
+  const chapter = chapterNumber(item.chapter, name);
+  if (chapter > readerChapter) throw new HttpError(400, "later_chapter");
+  return { chapter, text: text(item.text, name, 2500) };
+}
