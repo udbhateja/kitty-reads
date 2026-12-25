@@ -54,7 +54,8 @@ struct SettingsView: View {
         .task(id: RenewalKey(plan: model.plan, isManaging: isManaging)) {
             if !isManaging { await model.loadRenewal() }
         }
-        .onChange(of: model.isEditing) { isTyping = model.isEditing }
+        // The name bar opens the keyboard itself, once it is on screen.
+        .onChange(of: model.isEditing) { if !model.isEditing { isTyping = false } }
         .onChange(of: model.restoredPlan) {
             if let plan = model.restoredPlan {
                 AccessibilityNotification.Announcement(MembershipWords.youAre(plan)).post()
@@ -280,8 +281,11 @@ private struct SettingsFooter: View {
             }
         }
         .padding(.horizontal, Spacing.screenEdge)
+        .padding(.top, 4)
         .padding(.bottom, 4)
-        .background(Color.page)
+        // Full width, so the middle never shows beside it when it scrolls under.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.page.ignoresSafeArea(.container, edges: .bottom))
     }
 
     @ViewBuilder
@@ -356,6 +360,8 @@ private struct SettingsNameBar: View {
             // A tap anywhere in the field's area opens the keyboard.
             .contentShape(Rectangle())
             .onTapGesture { isTyping.wrappedValue = true }
+            // Focus set in the same change that adds the field is sometimes missed.
+            .onAppear { isTyping.wrappedValue = true }
     }
 
     private var saveButton: some View {
