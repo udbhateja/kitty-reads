@@ -8,6 +8,7 @@
 //        quote: { chapter, text } | null, suggestions: two strings, or none if they were bad }
 //
 // `answer` is in English letters, for the chat. `voiceText` is only for the voice.
+// Before it goes back, Sarvam Prism checks that it gives nothing away (spoilerCheck.ts).
 
 import { isEnglishLetters, isLanguage, isOwnLetters, LANGUAGES } from "../_shared/languages.ts";
 import { askSarvam, BadReply, field, isWhole } from "../_shared/sarvam.ts";
@@ -17,6 +18,7 @@ import {
 import { MAX_VOICE_TEXT } from "../_shared/voice.ts";
 import { numberLines, type Passage } from "./lines.ts";
 import { ANSWER_SCHEMA, answerMessages } from "./prompt.ts";
+import { type Reply, withoutSpoilers } from "./spoilerCheck.ts";
 
 serveJson(async (input, userId) => {
   const body = object(input, "body");
@@ -29,19 +31,23 @@ serveJson(async (input, userId) => {
   // Only a line that no passage holds goes in on its own.
   const inPlace = selected && passages.some((item) => holds(item.text, selected.text));
   const lines = numberLines(selected && !inPlace ? [selected, ...passages] : passages);
-  const messages = answerMessages({
+  const question = {
     bookTitle: text(body.bookTitle, "bookTitle", 300),
     author: body.author ? text(body.author, "author", 200) : null,
     chapter,
     language,
     question: text(body.question, "question", 1000),
+  };
+  const messages = answerMessages({
+    ...question,
     selectedLine: selected?.text ?? null,
     history: chatHistory(body.history),
   }, lines);
 
+  // One use covers the answer and its spoiler check.
   await takeAIUse(userId, "ask");
 
-  return await askSarvam({
+  const reply = await askSarvam<Reply>({
     name: "book_answer",
     schema: ANSWER_SCHEMA,
     messages,
@@ -76,6 +82,7 @@ serveJson(async (input, userId) => {
       };
     },
   });
+  return await withoutSpoilers(reply, question);
 });
 
 function usableSuggestions(value: unknown): string[] | null {

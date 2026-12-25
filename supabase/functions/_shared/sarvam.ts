@@ -1,9 +1,12 @@
 // Calls Sarvam. `callSarvam` sends one request, and `askSarvam` gets checked JSON from Sarvam 105B.
 import { HttpError } from "./server.ts";
 
-/** Sends one request to Sarvam and turns its errors into ours. With no body it is a GET. */
+/**
+ * Sends one request to Sarvam and turns its errors into ours. With no body it is a GET.
+ * A request that takes longer than `timeoutMs` gives 503 "ai_not_reached".
+ */
 // deno-lint-ignore no-explicit-any
-export async function callSarvam(name: string, path: string, body?: FormData | object): Promise<any> {
+export async function callSarvam(name: string, path: string, body?: FormData | object, timeoutMs = 25_000): Promise<any> {
   const key = Deno.env.get("SARVAM_API_KEY");
   if (!key) throw new Error("SARVAM_API_KEY is missing");
 
@@ -14,7 +17,7 @@ export async function callSarvam(name: string, path: string, body?: FormData | o
       method: body === undefined ? "GET" : "POST",
       headers: { "api-subscription-key": key, ...(isForm || body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new HttpError(503, "ai_not_reached");
