@@ -163,6 +163,22 @@ struct GutenbergDownloaderTests {
         let saved = try await downloader.download(book) { _ in }
         #expect(saved == downloader.fileURL(for: book))
     }
+
+    /// Ticket 2.2's "Done when": a downloaded book opens with no internet.
+    @Test func downloadedBookOpensWithNoInternet() async throws {
+        let book = book(90_007)
+        // No answer is set up, so any request to Gutenberg fails as if offline.
+        let downloader = downloader()
+        let tinyBook = try #require(Bundle(for: StubProtocol.self).url(forResource: "tiny-book", withExtension: "epub"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: tinyBook, to: downloader.fileURL(for: book))
+
+        let file = try await downloader.download(book) { _ in }
+        let opened = try await ReadiumBookOpener().open(file)
+
+        #expect(opened.publication != nil)
+        #expect(opened.chapters.chapters.map(\.title) == ["Chapter One", "Chapter Two"])
+    }
 }
 
 /// Answers requests with a made-up reply, picked by the book's address.
