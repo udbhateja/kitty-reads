@@ -7,8 +7,10 @@ struct RootView: View {
         downloads: BookDownloads(downloader: GutenbergDownloader())
     )
     @State private var homeModel = AppHome.make()
-    @State private var answers = AppAnswerService.make()
+    /// Remembers the language of each answer, so the quiz can ask in it.
+    @State private var answers = LanguageNotingAnswerService(base: AppAnswerService.make())
     @State private var voices = AppVoice.makeService()
+    @State private var quizzes = AppQuizService.make()
 
     var body: some View {
         NavigationStack {
@@ -16,6 +18,7 @@ struct RootView: View {
         }
         .environment(\.answerService, answers)
         .environment(\.voiceService, voices)
+        .environment(\.quizService, quizzes)
         .task { await homeModel.watchNetwork() }
     }
 }

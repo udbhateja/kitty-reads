@@ -36,6 +36,7 @@ struct TextStyle: Sendable {
     static let memberName = TextStyle(fontName: FontName.anek, weight: .heavy, size: 34, lineHeight: 36, growsWith: .largeTitle)
     static let screenTitle = TextStyle(fontName: FontName.anek, weight: .heavy, size: 28, lineHeight: 34, growsWith: .title)
     static let chapterTitle = TextStyle(fontName: FontName.anek, weight: .heavy, size: 27, lineHeight: 29, growsWith: .title)
+    static let quizQuestion = TextStyle(fontName: FontName.anek, weight: .bold, size: 24, lineHeight: 30, growsWith: .title2)
     static let greeting = TextStyle(fontName: FontName.anek, weight: .medium, size: 22, lineHeight: 30, growsWith: .title2)
     static let mainButton = TextStyle(fontName: FontName.anek, weight: .heavy, size: 21, lineHeight: 26, growsWith: .title3)
     static let myQuestion = TextStyle(fontName: FontName.anek, weight: .bold, size: 21, lineHeight: 26, growsWith: .title3)

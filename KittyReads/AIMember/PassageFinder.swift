@@ -63,6 +63,11 @@ nonisolated struct PassageFinder: Sendable {
     /// How many passages the book has. For tests and logs.
     var count: Int { pieces.count }
 
+    /// Every passage of the book, in book order, with its chapter.
+    /// The quiz picks its own from the finished chapters, and reads the later ones only
+    /// to check its questions on the phone. Never send a passage after the reader's chapter.
+    var all: [BookPassage] { pieces.map { BookPassage(chapter: $0.chapter, text: $0.text) } }
+
     /// The best passages for a question, in book order, only from chapters 1...`reachedChapter`.
     ///
     /// - Parameters:

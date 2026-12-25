@@ -10,9 +10,13 @@ struct ReaderView: View {
     /// so the book's text is read for questions only once.
     @State private var chat: ChatModel?
     @State private var showsChat = false
+    /// Kept while the book is open, so a quiz under way carries on after going back.
+    @State private var quiz: QuizModel?
+    @State private var showsQuiz = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.answerService) private var answerService
     @Environment(\.voiceService) private var voiceService
+    @Environment(\.quizService) private var quizService
 
     init(book: ReaderBook) {
         _model = State(initialValue: ReaderModel(book: book))
@@ -29,13 +33,30 @@ struct ReaderView: View {
             .toolbar(.hidden, for: .navigationBar)
             .task { await model.open() }
             .fullScreenCover(isPresented: $showsChapters) {
-                ChapterListView(model: model)
+                ChapterListView(model: model) { openQuiz() }
             }
             .navigationDestination(isPresented: $showsChat) {
                 if let chat {
                     ChatView(model: chat)
                 }
             }
+            .navigationDestination(isPresented: $showsQuiz) {
+                if let quiz {
+                    QuizView(model: quiz)
+                }
+            }
+    }
+
+    /// "Quiz me on…" in the chapter list: closes the list and opens the quiz.
+    /// A quiz under way on the same chapters carries on; otherwise a new one is made.
+    private func openQuiz() {
+        showsChapters = false
+        let finished = model.finishedChapter
+        guard finished >= 1 else { return }
+        if quiz?.canResume != true || quiz?.finishedChapter != finished {
+            quiz = QuizModel(book: model.book, finishedChapter: finished, service: quizService)
+        }
+        showsQuiz = true
     }
 
     /// Opens the AI member chat, with the line the reader selected, if any.
@@ -173,6 +194,8 @@ private struct ReadingScreen: View {
                         selection: selection
                     ) { place in
                         model.moved(to: place)
+                    } onBottom: { href, bottom in
+                        model.showedBottom(of: href, at: bottom)
                     }
                     .padding(.top, pageTop)
                 } else {

@@ -75,9 +75,11 @@ final class ReaderModel {
 
     /// The chapter on screen now.
     var currentChapter: Int { progress.open }
-    /// The highest chapter the reader has opened. The AI member, quiz and club
+    /// The highest chapter the reader has opened. The AI member and club
     /// may use chapters up to this one, never later ones.
     var reachedChapter: Int { progress.reached }
+    /// The highest chapter the reader has finished, or 0. The quiz uses only chapters up to this one.
+    var finishedChapter: Int { progress.finished }
 
     /// The book's chapters, once it is open.
     var chapters: BookChapters? {
@@ -186,6 +188,17 @@ final class ReaderModel {
             chapterFraction = opened.chapters.fraction(at: place.href, progression: place.progression ?? 0)
         }
         save(place: place, progress: progress != before ? progress : nil)
+    }
+
+    /// The bottom of the screen moved. When a chapter's end shows, that chapter is finished.
+    /// - Parameters:
+    ///   - href: the last file on screen.
+    ///   - bottom: how far into it the bottom of the screen is, from 0 to 1.
+    func showedBottom(of href: String, at bottom: Double) {
+        guard let chapters, let ended = chapters.chapterEnded(at: href, bottom: bottom) else { return }
+        let before = progress
+        progress.finish(ended)
+        save(place: nil, progress: progress != before ? progress : nil)
     }
 
     // MARK: Chapter list

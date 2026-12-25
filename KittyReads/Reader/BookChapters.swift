@@ -148,6 +148,25 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         return done / Double(count)
     }
 
+    /// The chapter whose end is on screen, or nil. The quiz counts that chapter as finished.
+    ///
+    /// - Parameters:
+    ///   - href: the last file on screen. A "#fragment" at the end is fine.
+    ///   - bottom: how far into that file the bottom of the screen is, from 0 to 1, as Readium gives it.
+    /// - Returns: the chapter, when `href` is its last file and the bottom of that file shows.
+    ///   The license after the last chapter gives the last chapter.
+    func chapterEnded(at href: String, bottom: Double) -> Int? {
+        guard let index = files.firstIndex(of: Self.file(href)),
+              let number = chapter(at: href)
+        else { return nil }
+        let end = number < count ? chapters[number].startFile : endFile
+        if index >= end { return number }
+        return index == end - 1 && bottom >= Self.endOfFile ? number : nil
+    }
+
+    /// The bottom of the screen this close to a file's end counts as its end.
+    static let endOfFile = 0.98
+
     /// The chapter a place in the book is in.
     ///
     /// The cover and title page count as Chapter 1.

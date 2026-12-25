@@ -8,7 +8,8 @@ import WebKit
 /// Readium's EPUB view, in the app's look: `bookText` in Atkinson Hyperlegible Next,
 /// `ink` on `page`, scrolling. Text grows with the iPhone's text size, and with "Aa".
 ///
-/// Tells `onMove` about every new place, after each page turn or scroll, and
+/// Tells `onMove` about every new place, after each page turn or scroll, `onBottom`
+/// about the bottom of the screen, so the quiz knows when a chapter is finished, and
 /// `scroll` about how far the page on screen has scrolled, for the header.
 /// Tells `selection` what the reader selected, with the iPhone's own text selection.
 struct EPUBReader: UIViewControllerRepresentable {
@@ -24,6 +25,8 @@ struct EPUBReader: UIViewControllerRepresentable {
     let scroll: ReaderScroll
     let selection: LineSelection
     let onMove: (ReadingPlace) -> Void
+    /// The last file on screen, and how far into it the bottom of the screen is, from 0 to 1.
+    var onBottom: (_ href: String, _ bottom: Double) -> Void = { _, _ in }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -34,7 +37,8 @@ struct EPUBReader: UIViewControllerRepresentable {
             chapterStartFiles: chapterStartFiles,
             scroll: scroll,
             selection: selection,
-            onMove: onMove
+            onMove: onMove,
+            onBottom: onBottom
         )
     }
 
@@ -74,6 +78,7 @@ struct EPUBReader: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIViewController, context: Context) {
         let coordinator = context.coordinator
         coordinator.onMove = onMove
+        coordinator.onBottom = onBottom
         guard let navigator = controller as? EPUBNavigatorViewController else { return }
 
         if insets != coordinator.insets {
@@ -108,6 +113,7 @@ struct EPUBReader: UIViewControllerRepresentable {
 
     final class Coordinator: EPUBNavigatorDelegate {
         var onMove: (ReadingPlace) -> Void
+        var onBottom: (String, Double) -> Void
         var look: BookLook?
         var insets = ReaderInsets(chapterStart: 0, other: ReaderInsets.gapUnderHeader)
         var lastJump: Int?
@@ -127,9 +133,11 @@ struct EPUBReader: UIViewControllerRepresentable {
             chapterStartFiles: Set<String>,
             scroll: ReaderScroll,
             selection: LineSelection,
-            onMove: @escaping (ReadingPlace) -> Void
+            onMove: @escaping (ReadingPlace) -> Void,
+            onBottom: @escaping (String, Double) -> Void
         ) {
             self.onMove = onMove
+            self.onBottom = onBottom
             self.selection = selection
             pages = PageWatcher(files: files, chapterStartFiles: chapterStartFiles, scroll: scroll)
         }
@@ -196,6 +204,12 @@ struct EPUBReader: UIViewControllerRepresentable {
             updatePages()
             pages.pageShown()
             onMove(place)
+        }
+
+        /// The bottom of the screen moved. The last file on screen tells if a chapter's end shows.
+        func navigator(_ navigator: any ViewportObservingNavigator, viewportDidChange viewport: NavigatorViewport?) {
+            guard let last = viewport?.resources.last else { return }
+            onBottom(ReadiumBookOpener.href(last.href), last.progression.upperBound)
         }
 
         /// Room for the big header at the top. `PageWatcher` then gives pages that

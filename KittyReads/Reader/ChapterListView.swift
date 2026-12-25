@@ -5,8 +5,12 @@ import SwiftUI
 /// Read chapters show their names. The current one is a `blueButton` row.
 /// Later chapters show a `track` paper bar instead of the name, because some
 /// names give the story away. Tapping a later chapter opens the skip message.
+///
+/// Under the reader's chapter: "Quiz me on Chapters 1 and 2", once Chapter 1 is finished.
 struct ChapterListView: View {
     let model: ReaderModel
+    /// "Quiz me on…". The reader closes the list and opens the quiz.
+    let onQuiz: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var skip: SkipOffer?
@@ -56,6 +60,10 @@ struct ChapterListView: View {
                 }
                 ChapterListRow(row: row) { tapped(row) }
                     .id(row.number)
+                // Right above the hidden chapters, so it moves down with the reader's chapter.
+                if row.number == model.reachedChapter, let words = QuizWords.quizMe(finished: model.finishedChapter) {
+                    QuizMeButton(title: words, action: onQuiz)
+                }
             }
         }
     }
@@ -78,6 +86,27 @@ struct ChapterListView: View {
 
     private func show(_ offer: SkipOffer?) {
         withMotion(Motion.skipMessage, reduceMotion: reduceMotion) { skip = offer }
+    }
+}
+
+/// "Quiz me on Chapters 1 and 2": an outlined button, 14 pt under the reader's chapter,
+/// starting where the chapter names start (DESIGN.md, Quiz, Opening the quiz).
+private struct QuizMeButton: View {
+    let title: String
+    let action: () -> Void
+
+    /// The same room as a row's number and the gap after it, so the button lines up with the names.
+    @ScaledMetric(relativeTo: .title) private var numberWidth: CGFloat = 42
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(.paper(.outlined))
+        .padding(.top, 14)
+        .padding(.leading, Spacing.screenEdge + numberWidth + 14)
+        .padding(.trailing, Spacing.screenEdge)
     }
 }
 
