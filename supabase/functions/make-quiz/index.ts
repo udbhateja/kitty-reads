@@ -9,7 +9,7 @@
 // Questions and choices are in English letters. The quote is the book's own line, never the AI's words.
 // One quiz counts as one "ask" use, so it shares the 50 AI questions a day.
 
-import { isEnglishLetters, isLanguage } from "../_shared/languages.ts";
+import { isEnglishLetters, isLanguage, type Language } from "../_shared/languages.ts";
 import { askSarvam, BadReply } from "../_shared/sarvam.ts";
 import { chapterNumber, HttpError, list, object, serveJson, takeAIUse, text } from "../_shared/server.ts";
 import { type Line, numberLines, type Passage } from "../ask/lines.ts";
@@ -19,6 +19,28 @@ import { QUIZ_SCHEMA, quizMessages } from "./prompt.ts";
 const NEEDED = 5;
 const MAX_QUESTION = 300;
 const MAX_CHOICE = 120;
+
+// "Why" asks for a reason, which a line rarely states plainly, so the right choice turns into a guess.
+// The word for "why" in each language, typed in English letters.
+const WHY_WORDS = [
+  "why", // English
+  "kyon", "kyun", "kyu", "kyoon", "kis liye", "kisliye", "kis wajah", // Hindi, Punjabi
+  "keno", // Bengali
+  "yen", "yaen", "edhukku", "ethukku", // Tamil
+  "enduku", "endhuku", "yenduku", // Telugu
+  "yaake", "yake", "yakke", // Kannada
+  "enthinu", "enthukondu", "enthu kondu", // Malayalam
+  "kashala", "kasha mule", "kashamule", // Marathi
+  "kem", // Gujarati
+  "kahinki", // Odia
+];
+
+// Small words that say nothing about the answer. Numbers always count, so they are not here.
+const SMALL_WORDS = new Set(
+  ("the and but for from with into onto upon was were been has had have his her hers him its they them " +
+    "their she you your this that these those there then than not did does what who which when where how")
+    .split(" "),
+);
 
 export type QuizQuestion = {
   question: string;
@@ -49,17 +71,17 @@ serveJson(async (input, userId) => {
     schema: QUIZ_SCHEMA,
     messages,
     maxTokens: 2500,
-    check: (json) => ({ questions: goodQuestions(json.questions, lines) }),
+    check: (json) => ({ questions: goodQuestions(json.questions, lines, language) }),
   });
 });
 
 /** Every usable question, with its choices shuffled. Throws when fewer than 5 are usable. */
-function goodQuestions(value: unknown, lines: Line[]): QuizQuestion[] {
+function goodQuestions(value: unknown, lines: Line[], language: Language): QuizQuestion[] {
   if (!Array.isArray(value)) throw new BadReply("questions must be a list");
   const good: QuizQuestion[] = [];
   const problems: string[] = [];
   value.forEach((item, index) => {
-    const result = checkQuestion(item, lines, good);
+    const result = checkQuestion(item, lines, good, language);
     if (typeof result === "string") problems.push(`question ${index + 1}: ${result}`);
     else good.push(shuffled(result));
   });
@@ -68,13 +90,16 @@ function goodQuestions(value: unknown, lines: Line[]): QuizQuestion[] {
 }
 
 /** The question ready to use, or what is wrong with it. */
-function checkQuestion(item: unknown, lines: Line[], earlier: QuizQuestion[]): QuizQuestion | string {
+function checkQuestion(item: unknown, lines: Line[], earlier: QuizQuestion[], language: Language): QuizQuestion | string {
   if (typeof item !== "object" || item === null) return "not an object";
   const { question, choices, right, line, proof } = item as Record<string, unknown>;
 
   if (typeof question !== "string" || !question.trim()) return "question is empty";
   if (question.length > MAX_QUESTION) return "question is too long";
   if (!isEnglishLetters(question)) return "question must use English letters only";
+  if (WHY_WORDS.some((word) => ` ${plain(question)} `.includes(` ${word} `))) {
+    return "never ask why; ask who, what, where, when or how many";
+  }
 
   if (!Array.isArray(choices) || choices.length !== 4) return "choices must be 4 answers";
   if (!choices.every((choice) => typeof choice === "string" && choice.trim())) return "a choice is empty";
@@ -97,6 +122,10 @@ function checkQuestion(item: unknown, lines: Line[], earlier: QuizQuestion[]): Q
     return "the question gives the answer away";
   }
   if (earlier.some((other) => plain(other.question) === plain(asked))) return "the same question twice";
+  // In English the right choice can be held up against its line. Other languages are translated, so they can't.
+  if (language === "en-IN" && !usesWordsOf(answers[right as number], source.text)) {
+    return "the right choice must use words from its line";
+  }
 
   return { question: asked, choices: answers, right: right as number, quote: { chapter: source.chapter, text: source.text } };
 }
@@ -110,6 +139,14 @@ function shuffled(question: QuizQuestion): QuizQuestion {
     [order[i], order[j]] = [order[j], order[i]];
   }
   return { ...question, choices: order.map((i) => question.choices[i]), right: order.indexOf(question.right) };
+}
+
+/** True when the choice has a word that carries meaning and is in the line too ("carrying" matches "carry"). */
+function usesWordsOf(choice: string, line: string): boolean {
+  const lineWords = plain(line).split(" ");
+  return plain(choice).split(" ")
+    .filter((word) => /\d/.test(word) || (word.length >= 3 && !SMALL_WORDS.has(word)))
+    .some((word) => lineWords.some((other) => other === word || (word.length >= 5 && other.startsWith(word.slice(0, 5)))));
 }
 
 /** Lowercase letters and numbers, single spaces: for comparing answers. */

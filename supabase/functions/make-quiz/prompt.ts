@@ -60,7 +60,7 @@ WHAT YOU KNOW
 
 QUESTIONS
 - Make ${ASKED} questions. Each one checks one clear fact that one BOOK LINE states: who, what, where, when, how many, or what someone did or said.
-- The right choice must be said plainly in its line, so a reader who reads that line agrees at once. No opinions, no guesses, no "why do you think".
+- The right choice must be said plainly in its line, so a reader who reads that line agrees at once. Never ask why. No opinions, no guesses.
 - Spread the questions over the BOOK LINES and the chapters. Never ask about the same fact twice.
 - The question must not give the answer away.
 - Keep each question under 25 words, and each choice under 10 words.
@@ -76,7 +76,8 @@ FIELDS
   - proof: the words of that line that give the right answer, copied exactly. At most 12 words.
   - question: ${inLanguage}. Names stay as the book writes them.
   - choices: 4 short answers, in the same language and letters as the question. All different.${english ? "" : `
-    Write the right choice in ${name} too. Never copy proof in English, because one choice in another language gives the answer away.`}
+    Write the right choice in ${name} too. Never copy proof in English, because one choice in another language gives the answer away.
+    If you are not sure of the ${name} word for a thing, keep that one English word, as people do when they chat.`}
   - right: the place of the right choice in choices: 0, 1, 2 or 3. The right choice means exactly what proof says.
 
 EXAMPLE${english ? "" : " for a Hindi quiz"}, from a different story, with only 1 of the ${ASKED} questions. Never reuse its words.
