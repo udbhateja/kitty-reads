@@ -170,12 +170,17 @@ nonisolated final class SupabaseClubService: ClubService {
                 for await _ in newMembers { sink.yield(.memberJoined) }
             }
             group.addTask {
-                // After the internet comes back, the SDK joins again by itself.
-                for await status in statuses where status == .subscribed {
-                    sink.yield(.connected)
+                // The streams above never end by themselves. So when the channel is
+                // closed, end `changes`, and the caller starts a new one.
+                for await status in statuses {
+                    if status == .subscribed {
+                        sink.yield(.connected)
+                    } else if status == .unsubscribed {
+                        sink.finish()
+                    }
                 }
             }
-            // This loop ends when the caller's task is cancelled.
+            // This loop ends when the channel closes or the caller's task is cancelled.
             for await change in changes {
                 await onChange(change)
             }

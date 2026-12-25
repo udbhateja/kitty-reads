@@ -38,7 +38,7 @@ actor ClubCache {
 
     /// For sign out: the next person must not see these clubs.
     func removeAll() throws {
-        guard FileManager.default.fileExists(atPath: folder.path()) else { return }
+        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
         try FileManager.default.removeItem(at: folder)
     }
 
@@ -51,7 +51,7 @@ actor ClubCache {
     /// nil when nothing was saved yet.
     private func read<T: Decodable>(_ type: T.Type, from name: String) throws -> T? {
         let url = folder.appending(path: name)
-        guard FileManager.default.fileExists(atPath: url.path()) else { return nil }
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return nil }
         return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
     }
 
