@@ -11,6 +11,8 @@ struct SearchBar: View {
     let onClear: () -> Void
 
     @FocusState private var isFocused: Bool
+    /// The cursor goes in once, when Find a book opens. Not again on the way back from a book.
+    @State private var hasFocused = false
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 20
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -23,6 +25,12 @@ struct SearchBar: View {
             searchButton
         }
         .fixedSize(horizontal: false, vertical: true)
+        // The keyboard comes up with the screen, so the reader can type straight away.
+        .task {
+            guard !hasFocused else { return }
+            hasFocused = true
+            isFocused = true
+        }
     }
 
     private var isStacked: Bool { typeSize.isAccessibilitySize }
