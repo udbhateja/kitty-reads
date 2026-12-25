@@ -118,6 +118,24 @@ struct FindBookModelTests {
         #expect(model.phase == .start)
         #expect(model.query.isEmpty)
     }
+
+    @Test func readOpensTheReaderForABookOnThePhone() {
+        let hound = FakeBookSearch.sample[0]
+        let downloader = FakeBookDownloader(onPhone: [hound.id])
+        let model = FindBookModel(bookSearch: FakeBookSearch(), downloads: BookDownloads(downloader: downloader))
+        model.downloads.check([hound])
+
+        model.read(hound)
+
+        #expect(model.bookToRead == ReaderBook(id: "gutenberg-\(hound.id)", title: hound.title, file: downloader.fileURL(for: hound)))
+    }
+
+    @Test func readDoesNothingForABookNotOnThePhone() {
+        let model = makeModel()
+        model.downloads.check(FakeBookSearch.sample)
+        model.read(FakeBookSearch.sample[0])
+        #expect(model.bookToRead == nil)
+    }
 }
 
 struct PaperCoverTests {

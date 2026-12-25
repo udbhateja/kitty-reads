@@ -22,6 +22,8 @@ final class FindBookModel {
     private(set) var phase: Phase = .start
     /// Download states for the result rows.
     let downloads: BookDownloads
+    /// The book the reader shows. Set by "Read".
+    var bookToRead: ReaderBook?
 
     private let bookSearch: any BookSearch
     private var searchTask: Task<Void, Never>?
@@ -42,6 +44,12 @@ final class FindBookModel {
         let words = words
         phase = .searching
         searchTask = Task { await search(for: words) }
+    }
+
+    /// "Read" on a book that is on the phone: opens the reader.
+    func read(_ book: GutenbergBook) {
+        guard let file = downloads.fileURL(for: book) else { return }
+        bookToRead = ReaderBook(book, file: file)
     }
 
     /// The X in the field: empties it and stops a running search.

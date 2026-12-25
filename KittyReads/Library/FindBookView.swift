@@ -33,6 +33,9 @@ struct FindBookView: View {
         }
         .background(Color.page)
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $model.bookToRead) { book in
+            ReaderView(book: book)
+        }
     }
 }
 
@@ -70,7 +73,9 @@ private struct FindBookContent: View {
                 sectionLabel("Free books from Project Gutenberg")
                     .padding(.horizontal, Spacing.screenEdge)
                 ForEach(books) { book in
-                    BookResultItem(book: book, downloads: model.downloads)
+                    BookResultItem(book: book, downloads: model.downloads) {
+                        model.read(book)
+                    }
                 }
             }
 
@@ -111,6 +116,7 @@ private struct FindBookContent: View {
 private struct BookResultItem: View {
     let book: GutenbergBook
     let downloads: BookDownloads
+    let onRead: () -> Void
 
     var body: some View {
         let state = downloads.state(of: book)
@@ -119,7 +125,7 @@ private struct BookResultItem: View {
                 book: book,
                 state: state,
                 onDownload: { downloads.start(book) },
-                onRead: {}
+                onRead: onRead
             )
             .padding(.horizontal, Spacing.screenEdge)
 
