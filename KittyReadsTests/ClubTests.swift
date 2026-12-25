@@ -1,4 +1,5 @@
 import Foundation
+import Supabase
 import Testing
 @testable import KittyReads
 
@@ -55,6 +56,13 @@ struct ClubTests {
 
         try await cache.removeAll()
         #expect(try await cache.clubs() == nil)
+    }
+
+    @Test func onlyAChannelThatWasSubscribedCanClose() {
+        var watcher = ChannelStatusWatcher()
+        let statuses: [RealtimeChannelStatus] = [.unsubscribed, .subscribing, .subscribed, .unsubscribed]
+
+        #expect(statuses.map { watcher.action(for: $0) } == [.ignore, .ignore, .connected, .closed])
     }
 
     @Test func laterChaptersShowOnlyAsPlaceholders() async throws {

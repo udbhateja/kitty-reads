@@ -172,11 +172,12 @@ nonisolated final class SupabaseClubService: ClubService {
             group.addTask {
                 // The streams above never end by themselves. So when the channel is
                 // closed, end `changes`, and the caller starts a new one.
+                var watcher = ChannelStatusWatcher()
                 for await status in statuses {
-                    if status == .subscribed {
-                        sink.yield(.connected)
-                    } else if status == .unsubscribed {
-                        sink.finish()
+                    switch watcher.action(for: status) {
+                    case .connected: sink.yield(.connected)
+                    case .closed: sink.finish()
+                    case .ignore: break
                     }
                 }
             }
@@ -204,6 +205,30 @@ nonisolated final class SupabaseClubService: ClubService {
             throw AppError.server(status: nil)
         } catch {
             throw AppError.from(error)
+        }
+    }
+}
+
+// MARK: Channel status
+
+/// Says what a channel status means for the chat. A new channel reports
+/// "unsubscribed" first, so that only means closed after it was subscribed.
+nonisolated struct ChannelStatusWatcher {
+    enum Action: Equatable {
+        case connected, closed, ignore
+    }
+
+    private var wasSubscribed = false
+
+    mutating func action(for status: RealtimeChannelStatus) -> Action {
+        switch status {
+        case .subscribed:
+            wasSubscribed = true
+            return .connected
+        case .unsubscribed:
+            return wasSubscribed ? .closed : .ignore
+        default:
+            return .ignore
         }
     }
 }
