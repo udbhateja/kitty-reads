@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// The first screen. It only shows the app's name until Home is built.
+/// The first screen. Until Home is built, the app opens on Find a book.
 struct RootView: View {
+    @State private var findModel = FindBookModel(bookSearch: GutenbergSearch())
+
     var body: some View {
-        Text("Kitty Reads")
-            .font(.custom("AnekLatin-Medium", size: 34, relativeTo: .largeTitle).weight(.heavy))
+        NavigationStack {
+            FindBookView(model: findModel)
+        }
     }
 }
 
