@@ -24,6 +24,11 @@ final class BookDownloads {
         self.downloader = downloader
     }
 
+    /// Goes up when a download finishes, so Home can look at the shelf again.
+    var onPhoneCount: Int {
+        states.values.count { $0 == .onPhone }
+    }
+
     func state(of book: GutenbergBook) -> State {
         states[book.id] ?? .notOnPhone
     }

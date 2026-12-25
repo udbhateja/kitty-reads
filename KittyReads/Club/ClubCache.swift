@@ -28,6 +28,14 @@ actor ClubCache {
         try write(clubs, to: "clubs.json")
     }
 
+    func memberCounts() throws -> [UUID: Int]? {
+        try read([UUID: Int].self, from: "member-counts.json")
+    }
+
+    func saveMemberCounts(_ counts: [UUID: Int]) throws {
+        try write(counts, to: "member-counts.json")
+    }
+
     func chat(for clubID: UUID) throws -> Chat? {
         try read(Chat.self, from: fileName(clubID))
     }

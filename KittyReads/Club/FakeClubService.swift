@@ -22,8 +22,11 @@ actor FakeClubService: ClubService {
     /// True when `watch` has delivered everything.
     private(set) var didDeliver = false
 
-    init(myUserID: UUID) {
+    init(myUserID: UUID, clubs: [Club] = [], members: [ClubMember] = [], error: AppError? = nil) {
         self.myUserID = myUserID
+        self.clubs = clubs
+        membersList = members
+        self.error = error
     }
 
     func set(

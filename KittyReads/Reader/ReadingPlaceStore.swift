@@ -44,6 +44,14 @@ actor ReadingPlaceStore {
         return try JSONDecoder().decode(ReadingPlace.self, from: Data(contentsOf: url))
     }
 
+    /// When the place was last saved, so Home can put the book read last first.
+    /// nil when this book was never opened.
+    func savedDate(for bookID: String) throws -> Date? {
+        let path = try fileURL(bookID).path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        return try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
+    }
+
     func save(_ place: ReadingPlace, for bookID: String) throws {
         let url = try fileURL(bookID)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

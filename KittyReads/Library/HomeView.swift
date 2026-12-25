@@ -1,0 +1,195 @@
+import SwiftUI
+
+/// Home: my books and my clubs. The first screen of the app.
+struct HomeView: View {
+    let model: HomeModel
+    let findModel: FindBookModel
+
+    /// The screen Home has opened.
+    @State private var opened: Destination?
+
+    enum Destination: Hashable {
+        case findBook
+        case book(ReaderBook)
+        case club(Club)
+        case startOrJoin
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // The settings button (ticket 11.2.2) goes at the right edge of this header.
+            ThinHeader(title: "Kitty Reads")
+                .zIndex(1)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    MyBooksSection(model: model) { opened = .book($0.readerBook) }
+                    MyClubsSection(
+                        model: model,
+                        onOpen: { opened = .club($0) },
+                        onStartOrJoin: { opened = .startOrJoin }
+                    )
+                }
+                .padding(.top, 20)
+                .padding(.bottom, 26)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // Tucks under the header's torn edge.
+            .padding(.top, -TornEdge.depth)
+            .contentMargins(.top, TornEdge.depth, for: .scrollContent)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                FindBar { opened = .findBook }
+            }
+        }
+        .background(Color.page)
+        .toolbar(.hidden, for: .navigationBar)
+        // Runs again when Home comes back, and when a download finishes.
+        .task(id: findModel.downloads.onPhoneCount) { await model.loadBooks() }
+        // Runs again when Home comes back, and when the internet comes back.
+        .task(id: model.isOnline) { await model.loadClubs() }
+        .navigationDestination(item: $opened) { destination in
+            switch destination {
+            case .findBook:
+                FindBookView(model: findModel)
+            case .book(let book):
+                ReaderView(book: book)
+            case .club(let club):
+                ClubStandInView(title: club.name, subtitle: club.bookTitle, message: "Club chat is coming soon.")
+            case .startOrJoin:
+                ClubStandInView(title: "Start or join", message: "Starting and joining clubs is coming soon.")
+            }
+        }
+    }
+}
+
+/// The section names, "My books" and "My clubs".
+private struct SectionName: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .textStyle(.mainButton)
+            .foregroundStyle(Color.ink)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct MyBooksSection: View {
+    let model: HomeModel
+    let onOpen: (ShelfBook) -> Void
+
+    var body: some View {
+        if model.booksFailed {
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: "That didn't work.", buttonTitle: "Try again") {
+                await model.loadBooks()
+            }
+        } else if let books = model.books {
+            if books.isEmpty {
+                EmptyShelf()
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionName(text: "My books")
+                    LazyVStack(alignment: .leading, spacing: Spacing.betweenRows) {
+                        ForEach(books) { book in
+                            ShelfBookRow(book: book) { onOpen(book) }
+                        }
+                    }
+                }
+                .padding(.horizontal, Spacing.screenEdge)
+            }
+        }
+    }
+}
+
+/// No books yet: the tea-and-books picture and one sentence.
+private struct EmptyShelf: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Image(.teaAndBooks)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 268)
+                .compositingGroup()
+                .dimmedInDark()
+                .pictureEdge(colorScheme == .dark ? 1.5 : 0)
+                .paperShadow()
+                .accessibilityHidden(true)
+
+            Text("Your shelf is empty. Find a free classic, or add your own EPUB or PDF.")
+                .textStyle(.greeting)
+                .foregroundStyle(Color.ink)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 14)
+        .padding(.horizontal, Spacing.screenEdge)
+    }
+}
+
+private struct MyClubsSection: View {
+    let model: HomeModel
+    let onOpen: (Club) -> Void
+    let onStartOrJoin: () -> Void
+
+    var body: some View {
+        let clubs = model.clubs.clubs
+        VStack(alignment: .leading, spacing: 4) {
+            titleRow(hasClubs: !clubs.isEmpty)
+                .padding(.horizontal, Spacing.screenEdge)
+
+            if model.showsOfflineStrip {
+                NoteStrip(icon: "wifi.slash", text: "No internet. Your clubs may not be up to date.")
+                    .padding(.vertical, 6)
+            } else if model.showsClubsError {
+                NoteStrip(icon: "exclamationmark.triangle.fill", text: "That didn't work.", buttonTitle: "Try again") {
+                    await model.loadClubs()
+                }
+                .padding(.vertical, 6)
+            }
+
+            if !clubs.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(clubs) { club in
+                        ClubRow(club: club, memberCount: model.clubs.memberCounts[club.id]) { onOpen(club) }
+                    }
+                }
+                .padding(.horizontal, Spacing.screenEdge)
+            } else if !model.clubs.isLoading {
+                noClubs
+                    .padding(.horizontal, Spacing.screenEdge)
+            }
+        }
+    }
+
+    /// "My clubs", with "Start or join" on the same line when I have a club.
+    private func titleRow(hasClubs: Bool) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                SectionName(text: "My clubs")
+                Spacer(minLength: 0)
+                if hasClubs { startOrJoin("Start or join") }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                SectionName(text: "My clubs")
+                if hasClubs { startOrJoin("Start or join") }
+            }
+        }
+        .frame(minHeight: Size.buttonHeight)
+    }
+
+    private var noClubs: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("No clubs yet. Start one, or join a friend’s club with a code.")
+                .textStyle(.hint)
+                .foregroundStyle(Color.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+            startOrJoin("Start or join a club")
+        }
+    }
+
+    private func startOrJoin(_ title: String) -> some View {
+        Button(title, action: onStartOrJoin)
+            .buttonStyle(.paper(.outlined))
+    }
+}

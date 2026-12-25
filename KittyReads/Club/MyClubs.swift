@@ -12,6 +12,10 @@ final class MyClubs {
     /// True while the list is the one saved on the phone, not the server's.
     private(set) var isFromPhone = false
     private(set) var isLoading = false
+    /// True when the last load failed with no internet.
+    private(set) var isOffline = false
+    /// How many friends are in each club, for the rows on Home.
+    private(set) var memberCounts: [Club.ID: Int] = [:]
     /// The short sentence for a note strip, or nil.
     private(set) var errorMessage: String?
 
@@ -27,6 +31,7 @@ final class MyClubs {
     func load() async {
         if clubs.isEmpty, let saved = await savedClubs() {
             clubs = saved
+            memberCounts = await savedMemberCounts()
             isFromPhone = true
         }
         isLoading = true
@@ -35,9 +40,14 @@ final class MyClubs {
             let fresh = try await service.myClubs()
             clubs = fresh
             isFromPhone = false
+            isOffline = false
             errorMessage = nil
             await save()
+            await loadMemberCounts()
         } catch {
+            // Cancelled because the screen went away: nothing to show.
+            guard !Task.isCancelled else { return }
+            isOffline = error as? AppError == .noInternet
             errorMessage = message(for: error)
         }
     }
@@ -60,6 +70,7 @@ final class MyClubs {
     /// For sign out: forget the clubs here and on the phone.
     func clear() async {
         clubs = []
+        memberCounts = [:]
         do {
             try await cache.removeAll()
         } catch {
@@ -80,6 +91,26 @@ final class MyClubs {
             return try await cache.clubs()
         } catch {
             return nil // A broken saved copy: just wait for the server.
+        }
+    }
+
+    /// A count that doesn't load keeps the last one. The list itself is fine.
+    private func loadMemberCounts() async {
+        do {
+            for club in clubs {
+                memberCounts[club.id] = try await service.members(of: club.id).count
+            }
+            try await cache.saveMemberCounts(memberCounts)
+        } catch {
+            // Only the numbers on the rows. The next load tries again.
+        }
+    }
+
+    private func savedMemberCounts() async -> [Club.ID: Int] {
+        do {
+            return try await cache.memberCounts() ?? [:]
+        } catch {
+            return [:] // A broken saved copy: just wait for the server.
         }
     }
 

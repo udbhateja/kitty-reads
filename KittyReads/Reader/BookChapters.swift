@@ -13,8 +13,8 @@ import Foundation
 /// app uses: `ChapterProgress`, the AI member, the quiz and the club.
 ///
 /// No Readium types here, so it can be tested with plain strings.
-nonisolated struct BookChapters: Sendable, Equatable {
-    nonisolated struct Chapter: Sendable, Equatable {
+nonisolated struct BookChapters: Codable, Sendable, Equatable {
+    nonisolated struct Chapter: Codable, Sendable, Equatable {
         /// 1, 2, 3…
         let number: Int
         /// As the book writes it. Empty when the book gives none.

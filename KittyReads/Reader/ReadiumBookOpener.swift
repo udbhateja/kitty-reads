@@ -15,14 +15,7 @@ struct ReadiumBookOpener: BookOpener {
     func open(_ file: URL) async throws -> OpenedBook {
         guard let url = FileURL(url: file) else { throw OpenError.notAFile }
 
-        let httpClient = DefaultHTTPClient()
-        let assetRetriever = AssetRetriever(httpClient: httpClient)
-        let opener = PublicationOpener(parser: DefaultPublicationParser(
-            httpClient: httpClient,
-            assetRetriever: assetRetriever,
-            pdfFactory: DefaultPDFDocumentFactory()
-        ))
-
+        let (assetRetriever, opener) = Self.makeOpener()
         let asset = try await assetRetriever.retrieve(url: url).get()
         let found = FoundChapters()
         let publication = try await opener.open(
@@ -39,6 +32,18 @@ struct ReadiumBookOpener: BookOpener {
             publication: publication,
             scene: BookScene(subjects: publication.metadata.subjects.map(\.name))
         )
+    }
+
+    /// Readium's two pieces for opening a file. Home uses them too, for covers.
+    nonisolated static func makeOpener() -> (AssetRetriever, PublicationOpener) {
+        let httpClient = DefaultHTTPClient()
+        let assetRetriever = AssetRetriever(httpClient: httpClient)
+        let opener = PublicationOpener(parser: DefaultPublicationParser(
+            httpClient: httpClient,
+            assetRetriever: assetRetriever,
+            pdfFactory: DefaultPDFDocumentFactory()
+        ))
+        return (assetRetriever, opener)
     }
 
     /// One way to write an href, so the reading order, the table of contents

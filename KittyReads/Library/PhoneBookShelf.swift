@@ -1,0 +1,196 @@
+import Foundation
+import OSLog
+import ReadiumShared
+import UIKit
+
+/// What the shelf reads from a book file once, and then keeps.
+nonisolated struct BookDetails: Codable, Sendable, Equatable {
+    let title: String?
+    let author: String?
+    let chapters: BookChapters
+}
+
+/// Reads a book file's details and its cover picture, as PNG data.
+protocol BookDetailsReader {
+    func read(_ file: URL) async throws -> (details: BookDetails, cover: Data?)
+}
+
+/// Reads them with Readium, the same way the reader opens the book.
+struct ReadiumBookDetailsReader: BookDetailsReader {
+    func read(_ file: URL) async throws -> (details: BookDetails, cover: Data?) {
+        let opened = try await ReadiumBookOpener().open(file)
+        let details = BookDetails(
+            title: opened.publication?.metadata.title,
+            author: opened.publication?.metadata.authors.first?.name,
+            chapters: opened.chapters
+        )
+        return (details, await Self.cover(of: file))
+    }
+
+    /// The cover, small, as PNG data. nil for a book with none: the row then
+    /// shows the paper cover.
+    ///
+    /// Readium decodes the picture off the main actor, and a book opened on
+    /// the main actor can't be handed over, so this opens the file again.
+    @concurrent
+    private nonisolated static func cover(of file: URL) async -> Data? {
+        guard let url = FileURL(url: file) else { return nil }
+        let (assetRetriever, opener) = ReadiumBookOpener.makeOpener()
+        guard case .success(let asset) = await assetRetriever.retrieve(url: url),
+              case .success(let publication) = await opener.open(asset: asset, allowUserInteraction: false),
+              // 64 × 96 pt, at three pixels per point.
+              case .success(let picture) = await publication.coverFitting(maxSize: CGSize(width: 192, height: 288))
+        else { return nil }
+        return picture?.pngData()
+    }
+}
+
+/// The shelf: every EPUB in the books folder, with where the reader is in it.
+///
+/// Each book is read once. Its details and cover are then kept in
+/// Application Support/Shelf, so Home opens fast and needs no internet.
+final class PhoneBookShelf: BookShelf {
+    private let booksFolder: URL
+    private let detailsFolder: URL
+    private let reader: any BookDetailsReader
+    private let places: ReadingPlaceStore
+    private let chapterStore: ChapterProgressStore
+
+    private static let log = Logger(subsystem: "app.kittyreads.bookclub", category: "Home")
+
+    init(
+        booksFolder: URL = GutenbergDownloader.booksFolder,
+        detailsFolder: URL = URL.applicationSupportDirectory.appending(path: "Shelf", directoryHint: .isDirectory),
+        reader: any BookDetailsReader = ReadiumBookDetailsReader(),
+        places: ReadingPlaceStore = ReadingPlaceStore(),
+        chapterStore: ChapterProgressStore = ChapterProgressStore()
+    ) {
+        self.booksFolder = booksFolder
+        self.detailsFolder = detailsFolder
+        self.reader = reader
+        self.places = places
+        self.chapterStore = chapterStore
+    }
+
+    func books() async throws -> [ShelfBook] {
+        var found: [(book: ShelfBook, lastUsed: Date)] = []
+        for name in try fileNames() {
+            try Task.checkCancellation()
+            let file = booksFolder.appending(path: name, directoryHint: .notDirectory)
+            let id = file.deletingPathExtension().lastPathComponent
+            found.append((await book(id: id, file: file), await lastUsed(id: id, file: file)))
+        }
+        return found.sorted { $0.lastUsed > $1.lastUsed }.map(\.book)
+    }
+
+    // MARK: Files
+
+    private func fileNames() throws -> [String] {
+        // No folder yet means nothing was downloaded.
+        let path = booksFolder.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path) else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: path)
+            .filter { $0.hasSuffix(".epub") }
+            .sorted()
+    }
+
+    /// When the book was last read, or downloaded if it never was.
+    private func lastUsed(id: String, file: URL) async -> Date {
+        do {
+            if let read = try await places.savedDate(for: id) { return read }
+            let values = try file.resourceValues(forKeys: [.contentModificationDateKey])
+            return values.contentModificationDate ?? .distantPast
+        } catch {
+            Self.log.error("No date for \(id, privacy: .public): \(error)")
+            return .distantPast
+        }
+    }
+
+    private func book(id: String, file: URL) async -> ShelfBook {
+        var book = ShelfBook(id: id, title: id, author: nil, file: file)
+        guard let details = await details(id: id, file: file) else {
+            // Still on the shelf. Tapping it shows "This book didn't open."
+            return book
+        }
+
+        let cover = coverFile(id)
+        book = ShelfBook(
+            id: id,
+            title: details.title ?? id,
+            author: details.author,
+            file: file,
+            cover: FileManager.default.fileExists(atPath: cover.path(percentEncoded: false)) ? cover : nil
+        )
+
+        let chapters = details.chapters
+        guard chapters.count > 0 else { return book }
+        let progress = await progress(id: id)
+        let chapter = min(max(progress.open, 1), chapters.count)
+        var fraction = 0.0
+        // The place can lag behind a jump from the chapter list. Then count the chapter's start.
+        if let place = await place(id: id), chapters.chapter(at: place.href) == chapter {
+            fraction = chapters.fraction(at: place.href, progression: place.progression ?? 0)
+        }
+        book.chapter = chapter
+        book.chapterCount = chapters.count
+        book.progress = chapters.bookProgress(chapter: chapter, fraction: fraction)
+        return book
+    }
+
+    // A saved file that can't be read is not worth an error on screen,
+    // like in the reader: the book just counts from its start.
+
+    private func progress(id: String) async -> ChapterProgress {
+        do {
+            return try await chapterStore.progress(for: id) ?? ChapterProgress()
+        } catch {
+            Self.log.error("Chapter progress for \(id, privacy: .public) can't be read: \(error)")
+            return ChapterProgress()
+        }
+    }
+
+    private func place(id: String) async -> ReadingPlace? {
+        do {
+            return try await places.place(for: id)
+        } catch {
+            Self.log.error("Saved place for \(id, privacy: .public) can't be read: \(error)")
+            return nil
+        }
+    }
+
+    // MARK: Details
+
+    private func detailsFile(_ id: String) -> URL {
+        detailsFolder.appending(path: "\(id).json", directoryHint: .notDirectory)
+    }
+
+    private func coverFile(_ id: String) -> URL {
+        detailsFolder.appending(path: "\(id).png", directoryHint: .notDirectory)
+    }
+
+    /// The saved details, or nil when the book can't be read.
+    private func details(id: String, file: URL) async -> BookDetails? {
+        // A missing or old saved copy: read the book again.
+        if let data = try? Data(contentsOf: detailsFile(id)),
+           let saved = try? JSONDecoder().decode(BookDetails.self, from: data) {
+            return saved
+        }
+
+        let read: (details: BookDetails, cover: Data?)
+        do {
+            read = try await reader.read(file)
+        } catch {
+            Self.log.error("Book \(id, privacy: .public) can't be read: \(error)")
+            return nil
+        }
+        do {
+            try FileManager.default.createDirectory(at: detailsFolder, withIntermediateDirectories: true)
+            try read.cover?.write(to: coverFile(id), options: .atomic)
+            // Written last, so a saved copy always has its cover.
+            try JSONEncoder().encode(read.details).write(to: detailsFile(id), options: .atomic)
+        } catch {
+            Self.log.error("Details for \(id, privacy: .public) not saved: \(error)")
+        }
+        return read.details
+    }
+}
