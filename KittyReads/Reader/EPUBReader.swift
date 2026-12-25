@@ -517,13 +517,17 @@ final class FingerWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
     }
 
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
-    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    /// Only swipe back stops it: once that starts, the same swipe is not a flick too.
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool {
+        preventingGestureRecognizer.delegate is SwipeBack
+    }
 
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        true
+        !(otherGestureRecognizer.delegate is SwipeBack)
     }
 }
 

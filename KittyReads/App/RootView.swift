@@ -15,6 +15,7 @@ struct RootView: View {
     var body: some View {
         NavigationStack {
             HomeView(model: homeModel, findModel: findModel)
+                .keepsSwipeBack()
         }
         .environment(\.answerService, answers)
         .environment(\.voiceService, voices)
