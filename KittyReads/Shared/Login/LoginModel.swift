@@ -19,7 +19,7 @@ final class LoginModel {
     }
 
     /// The database keeps at most this many characters of a name.
-    static let nameLimit = 40
+    static let nameLimit = GuestName.limit
 
     /// The words in the "Your name" field.
     var name = ""
@@ -70,10 +70,7 @@ final class LoginModel {
     /// Cuts the name to what the database keeps. It counts code points, and a letter is never cut in half.
     /// The view calls it after each change. Cutting inside the field's own write leaves the old text on screen.
     func limitName() {
-        var cut = name
-        while cut.unicodeScalars.count > Self.nameLimit {
-            cut.removeLast()
-        }
+        let cut = GuestName.cut(name)
         if cut != name { name = cut }
     }
 
@@ -83,6 +80,6 @@ final class LoginModel {
     }
 
     private var trimmedName: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
+        GuestName.trimmed(name)
     }
 }

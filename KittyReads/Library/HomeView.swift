@@ -4,6 +4,8 @@ import SwiftUI
 struct HomeView: View {
     let model: HomeModel
     let findModel: FindBookModel
+    /// Free or Member, for Settings.
+    let membership: Membership
 
     /// The screen Home has opened.
     @State private var opened: Destination?
@@ -18,13 +20,15 @@ struct HomeView: View {
         case book(ReaderBook)
         case club(Club)
         case startOrJoin
+        case settings
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            // The settings button (ticket 11.2.2) goes at the right edge of this header.
-            ThinHeader(title: "Kitty Reads")
-                .zIndex(1)
+            ThinHeader(title: "Kitty Reads", button: HeaderButton(icon: "gearshape.fill", label: "Settings") {
+                tap { opened = .settings }
+            })
+            .zIndex(1)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -96,6 +100,12 @@ struct HomeView: View {
                     // The new club opens in place of "Start or join", so back goes to Home.
                     onOpen: { opened = .club($0) }
                 )
+            case .settings:
+                SettingsView(model: SettingsModel(
+                    membership: membership,
+                    profile: AppProfile.make(),
+                    network: model.network
+                ))
             }
         }
     }

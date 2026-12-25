@@ -10,6 +10,8 @@ final class PaywallModel: Identifiable {
     enum Reason: Equatable {
         /// "Download" on a 4th book. Thank you goes back to it.
         case book(title: String)
+        /// "Become a member" in Settings. Thank you goes back to Settings.
+        case settings
     }
 
     enum Prices: Equatable {
@@ -120,6 +122,7 @@ final class PaywallModel: Identifiable {
     var backTitle: String {
         switch reason {
         case .book(let title): "Back to \(title)"
+        case .settings: MembershipWords.backToSettings
         }
     }
 

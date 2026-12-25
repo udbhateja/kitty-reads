@@ -31,7 +31,7 @@ struct RootView: View {
 
     var body: some View {
         NavigationStack {
-            HomeView(model: homeModel, findModel: findModel)
+            HomeView(model: homeModel, findModel: findModel, membership: membership)
                 .keepsSwipeBack()
         }
         .environment(\.answerService, answers)

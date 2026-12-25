@@ -35,11 +35,26 @@ struct StoreKitMembershipTests {
         try await session.buyProduct(identifier: MemberPlan.annual.productID)
         #expect(try await plan(of: store, becomes: .annual) == .annual)
 
+        // Settings shows when Annual renews.
+        let renewal = try await renewal(of: store)
+        #expect(renewal?.willRenew == true)
+        #expect((renewal?.date ?? .distantPast) > .now)
+
         // Someone with both is a Lifetime Member.
         try await session.buyProduct(identifier: MemberPlan.lifetime.productID)
         #expect(try await plan(of: store, becomes: .lifetime) == .lifetime)
 
         session.clearTransactions()
+    }
+
+    /// Waits up to 5 seconds for Apple's renewal date.
+    private func renewal(of store: StoreKitMembershipStore) async throws -> Renewal? {
+        var renewal = await store.annualRenewal()
+        for _ in 0..<50 where renewal == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            renewal = await store.annualRenewal()
+        }
+        return renewal
     }
 
     /// The test session takes a moment to show a change. Waits up to 5 seconds for it.

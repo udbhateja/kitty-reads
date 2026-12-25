@@ -10,6 +10,10 @@ final class FakeMembershipStore: MembershipStore {
     var plan: MemberPlan?
     /// Waits this long before the prices come.
     var priceDelay: Duration
+    /// Waits this long before Restore answers.
+    var restoreDelay: Duration
+    /// When Annual renews or ends. Only shown while `plan` is Annual.
+    var renewal: Renewal?
 
     private(set) var boughtPlans: [MemberPlan] = []
     private(set) var priceLoads = 0
@@ -22,13 +26,17 @@ final class FakeMembershipStore: MembershipStore {
         buy: Result<PurchaseResult, AppError>? = nil,
         restore: Result<MemberPlan?, MembershipError> = .success(nil),
         plan: MemberPlan? = nil,
-        priceDelay: Duration = .zero
+        priceDelay: Duration = .zero,
+        restoreDelay: Duration = .zero,
+        renewal: Renewal? = nil
     ) {
         self.pricesResult = prices
         self.buyResult = buy ?? .success(.bought(.annual))
         self.restoreResult = restore
         self.plan = plan
         self.priceDelay = priceDelay
+        self.restoreDelay = restoreDelay
+        self.renewal = renewal
     }
 
     func prices() async throws -> PlanPrices {
@@ -48,6 +56,7 @@ final class FakeMembershipStore: MembershipStore {
     }
 
     func restore() async throws -> MemberPlan? {
+        if restoreDelay > .zero { try await Task.sleep(for: restoreDelay) }
         let found = try restoreResult.get()
         if let found { plan = found }
         return found
@@ -70,6 +79,10 @@ final class FakeMembershipStore: MembershipStore {
         }
     }
 
+    func annualRenewal() async -> Renewal? {
+        plan == .annual ? renewal : nil
+    }
+
     /// As if Apple said something changed, such as a parent saying yes.
     func change(to plan: MemberPlan?) {
         self.plan = plan
@@ -87,7 +100,10 @@ final class FakeMembershipStore: MembershipStore {
 ///   -membershipDemo noprices   the prices don't load
 ///   -membershipDemo slow       the prices take 4 seconds
 ///   -membershipDemo restore    Restore finds a Lifetime Member
-///   -membershipDemo member     already an Annual Member
+///   -membershipDemo member     already an Annual Member, renews in a year
+///   -membershipDemo ends       an Annual Member who cancelled
+///   -membershipDemo lifetime   already a Lifetime Member
+///   -membershipDemo slowrestore  Restore takes 3 seconds and finds nothing
 enum MembershipDemo {
     static var store: FakeMembershipStore? {
         switch UserDefaults.standard.string(forKey: "membershipDemo") {
@@ -97,9 +113,16 @@ enum MembershipDemo {
         case "noprices": FakeMembershipStore(prices: .failure(.badReply))
         case "slow": FakeMembershipStore(priceDelay: .seconds(4))
         case "restore": FakeMembershipStore(restore: .success(.lifetime))
-        case "member": FakeMembershipStore(plan: .annual)
+        case "member": FakeMembershipStore(plan: .annual, renewal: Renewal(date: inAYear, willRenew: true))
+        case "ends": FakeMembershipStore(plan: .annual, renewal: Renewal(date: inAYear, willRenew: false))
+        case "lifetime": FakeMembershipStore(plan: .lifetime)
+        case "slowrestore": FakeMembershipStore(restoreDelay: .seconds(3))
         default: nil
         }
+    }
+
+    private static var inAYear: Date {
+        Calendar.current.date(byAdding: .year, value: 1, to: .now) ?? .now
     }
 }
 #endif

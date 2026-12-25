@@ -52,6 +52,14 @@ nonisolated enum PurchaseResult: Equatable, Sendable {
     case pending
 }
 
+/// When Annual ends or renews. Settings shows it under "Annual Member".
+nonisolated struct Renewal: Equatable, Sendable {
+    /// The end of the year that is paid for.
+    let date: Date
+    /// False when the reader cancelled: Annual ends on `date`.
+    let willRenew: Bool
+}
+
 nonisolated enum MembershipError: Error, Equatable {
     /// The reader closed Apple's sign-in during Restore. Show nothing.
     case cancelled
@@ -78,4 +86,8 @@ protocol MembershipStore: AnyObject {
     /// Runs until the task is cancelled. Calls `onChange` with the plan each time Apple
     /// says something changed: a parent said yes, a renewal, a refund, a purchase on another phone.
     func followChanges(_ onChange: @escaping (MemberPlan?) -> Void) async
+
+    /// When Annual renews or ends, from Apple. Nil when the reader has no Annual,
+    /// or Apple can't say.
+    func annualRenewal() async -> Renewal?
 }

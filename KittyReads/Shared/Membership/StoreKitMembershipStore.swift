@@ -92,6 +92,27 @@ final class StoreKitMembershipStore: MembershipStore {
         }
     }
 
+    func annualRenewal() async -> Renewal? {
+        let statuses: [Product.SubscriptionInfo.Status]
+        do {
+            statuses = try await product(for: .annual).subscription?.status ?? []
+        } catch {
+            Self.log.error("No renewal date: \(error)")
+            return nil
+        }
+        let active: [Product.SubscriptionInfo.RenewalState] = [.subscribed, .inGracePeriod, .inBillingRetryPeriod]
+        for status in statuses where active.contains(status.state) {
+            guard case .verified(let transaction) = status.transaction,
+                  transaction.productID == MemberPlan.annual.productID,
+                  transaction.revocationDate == nil,
+                  let date = transaction.expirationDate,
+                  case .verified(let info) = status.renewalInfo
+            else { continue }
+            return Renewal(date: date, willRenew: info.willAutoRenew)
+        }
+        return nil
+    }
+
     // MARK: Helpers
 
     private func product(for plan: MemberPlan) async throws -> Product {
