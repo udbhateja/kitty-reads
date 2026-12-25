@@ -1,0 +1,59 @@
+import Foundation
+
+/// For tests and previews. Give it replies by function name.
+///
+///   let fake = FakeBackend()
+///   await fake.setReply(for: "ask", data: Data(#"{"answer":"..."}"#.utf8))
+actor FakeBackend: Backend {
+    private var userID: UUID?
+    private var replies: [String: [Result<Data, Error>]] = [:]
+    private(set) var calls: [String] = []
+
+    init(signedIn: Bool = true) {
+        userID = signedIn ? UUID() : nil
+    }
+
+    /// Queue replies for a function. Each call takes the next one;
+    /// the last one repeats. Use two replies to test the retry.
+    func setReplies(for function: String, _ results: [Result<Data, Error>]) {
+        replies[function] = results
+    }
+
+    func setReply(for function: String, data: Data) {
+        replies[function] = [.success(data)]
+    }
+
+    func currentUserID() async -> UUID? { userID }
+
+    func signInAsGuest(name: String) async throws -> UUID {
+        let id = UUID()
+        userID = id
+        return id
+    }
+
+    func signOut() async throws { userID = nil }
+
+    func call<Body: Encodable & Sendable, Reply: CheckedReply>(
+        _ function: String,
+        body: Body,
+        as reply: Reply.Type
+    ) async throws -> Reply {
+        guard userID != nil else { throw AppError.notSignedIn }
+        return try await fetchChecked(Reply.self, attempts: 1) {
+            let data = try await self.nextReply(for: function)
+            return try JSONDecoder().decode(Reply.self, from: data)
+        }
+    }
+
+    private func nextReply(for function: String) throws -> Data {
+        calls.append(function)
+        guard var queue = replies[function], let next = queue.first else {
+            throw AppError.server(status: 404)
+        }
+        if queue.count > 1 {
+            queue.removeFirst()
+            replies[function] = queue
+        }
+        return try next.get()
+    }
+}
