@@ -8,6 +8,9 @@ import WebKit
 /// Readium's EPUB view, in the app's look: `bookText` in Atkinson Hyperlegible Next,
 /// `ink` on `page`, scrolling. Text grows with the iPhone's text size, and with "Aa".
 ///
+/// A sideways flick turns to the next file only at the end of a page, and back only at
+/// its top. Anywhere else the page nudges and stays (ticket 3.4).
+///
 /// Tells `onMove` about every new place, after each page turn or scroll, `onBottom`
 /// about the bottom of the screen, so the quiz knows when a chapter is finished, and
 /// `scroll` about how far the page on screen has scrolled, for the header.
@@ -18,9 +21,11 @@ struct EPUBReader: UIViewControllerRepresentable {
     let start: ReadingPlace?
     /// The files where a chapter starts. They leave room for the big header.
     let chapterStartFiles: Set<String>
+    /// The files where a chapter ends. They leave room for "Next chapter".
+    let chapterEndFiles: Set<String>
     let insets: ReaderInsets
     let textSize: BookTextSize
-    /// A chapter picked in the chapter list.
+    /// A chapter picked in the chapter list, or a link the reader said yes to.
     let jump: ChapterJump?
     let scroll: ReaderScroll
     let selection: LineSelection
@@ -32,6 +37,9 @@ struct EPUBReader: UIViewControllerRepresentable {
     /// The last paragraph shown whole: its number in the file, and how it and the few
     /// before it start.
     var onRead: (_ href: String, _ paragraph: Int, _ starts: [String]) -> Void = { _, _, _ in }
+    /// A tapped link in the book. `ahead` as in `ReaderModel.followsLink`.
+    /// Returns true when the page should go there now.
+    var onLink: (_ href: String, _ ahead: Int?) -> Bool = { _, _ in true }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -40,6 +48,7 @@ struct EPUBReader: UIViewControllerRepresentable {
         Coordinator(
             files: publication.readingOrder.map { ReadiumBookOpener.href($0.url()) },
             chapterStartFiles: chapterStartFiles,
+            chapterEndFiles: chapterEndFiles,
             scroll: scroll,
             selection: selection,
             onMove: onMove,
@@ -55,6 +64,7 @@ struct EPUBReader: UIViewControllerRepresentable {
         coordinator.lastClear = selection.clearRequest
         coordinator.followsReading = followsReading
         coordinator.onRead = onRead
+        coordinator.onLink = onLink
         do {
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
@@ -63,6 +73,8 @@ struct EPUBReader: UIViewControllerRepresentable {
                     preferences: look.preferences,
                     // The iPhone's own menu over a selection: Copy and Look Up, as drawn.
                     editingActions: [.copy, .lookup],
+                    // Readium would turn on any flick. `Coordinator.flicked` decides instead.
+                    disablePageTurnsWhileScrolling: true,
                     fontFamilyDeclarations: BookLook.fontDeclarations,
                     readiumCSSRSProperties: CSSRSProperties(pageGutter: CSSPxLength(Spacing.screenEdge))
                 )
@@ -88,6 +100,7 @@ struct EPUBReader: UIViewControllerRepresentable {
         coordinator.onBottom = onBottom
         coordinator.followsReading = followsReading
         coordinator.onRead = onRead
+        coordinator.onLink = onLink
         guard let navigator = controller as? EPUBNavigatorViewController else { return }
 
         if insets != coordinator.insets {
@@ -95,15 +108,11 @@ struct EPUBReader: UIViewControllerRepresentable {
             coordinator.updatePages()
         }
 
-        // A chapter picked in the list.
+        // A chapter picked in the list, or a link the reader said yes to.
         if let jump, jump.serial != coordinator.lastJump, navigator.publication.readingOrder.indices.contains(jump.file) {
             coordinator.lastJump = jump.serial
-            let link = navigator.publication.readingOrder[jump.file]
-            coordinator.watchNewPages()
-            Task { @MainActor in _ = await navigator.go(to: link, options: NavigatorGoOptions()) }
-            // A line selected in the old chapter doesn't come along.
-            navigator.clearSelection()
-            coordinator.checkSelection()
+            let link = jump.link.flatMap { Self.link(to: $0, in: navigator.publication) }
+            coordinator.go(to: link ?? navigator.publication.readingOrder[jump.file])
         }
 
         // The X on the Ask bar, or the line went to the chat.
@@ -120,11 +129,19 @@ struct EPUBReader: UIViewControllerRepresentable {
         navigator.submitPreferences(look.preferences)
     }
 
+    /// A link to `href`, "#fragment" and all, as Readium makes one for a tapped link.
+    private static func link(to href: String, in publication: Publication) -> ReadiumShared.Link? {
+        guard let url = AnyURL(string: href), var link = publication.linkWithHREF(url) else { return nil }
+        link.href = href
+        return link
+    }
+
     final class Coordinator: EPUBNavigatorDelegate {
         var onMove: (ReadingPlace) -> Void
         var onBottom: (String, Double) -> Void
         var followsReading: (String) -> Bool = { _ in false }
         var onRead: (String, Int, [String]) -> Void = { _, _, _ in }
+        var onLink: (String, Int?) -> Bool = { _, _ in true }
         var look: BookLook?
         var insets = ReaderInsets(chapterStart: 0, other: ReaderInsets.gapUnderHeader)
         var lastJump: Int?
@@ -133,7 +150,11 @@ struct EPUBReader: UIViewControllerRepresentable {
         /// Follows the finger, so the Ask bar waits until it lifts.
         private(set) lazy var fingers = FingerWatcher { [weak self] isDown in
             self?.fingerChanged(isDown: isDown)
+        } onFlick: { [weak self] flick in
+            self?.flicked(flick)
         }
+        /// A turn to another file is under way.
+        private var isTurning = false
 
         private let pages: PageWatcher
         private let selection: LineSelection
@@ -143,6 +164,7 @@ struct EPUBReader: UIViewControllerRepresentable {
         init(
             files: [String],
             chapterStartFiles: Set<String>,
+            chapterEndFiles: Set<String>,
             scroll: ReaderScroll,
             selection: LineSelection,
             onMove: @escaping (ReadingPlace) -> Void,
@@ -151,7 +173,12 @@ struct EPUBReader: UIViewControllerRepresentable {
             self.onMove = onMove
             self.onBottom = onBottom
             self.selection = selection
-            pages = PageWatcher(files: files, chapterStartFiles: chapterStartFiles, scroll: scroll)
+            pages = PageWatcher(
+                files: files,
+                chapterStartFiles: chapterStartFiles,
+                chapterEndFiles: chapterEndFiles,
+                scroll: scroll
+            )
         }
 
         // MARK: Selecting a line
@@ -194,6 +221,77 @@ struct EPUBReader: UIViewControllerRepresentable {
             return true
         }
 
+        // MARK: Flicks
+
+        /// Turns to the next file when the end of this one shows, and to the previous one
+        /// when its top shows. Anywhere else the flick is a slip while scrolling: the page
+        /// nudges, and nothing is unlocked.
+        private func flicked(_ flick: Flick) {
+            // A finger pulling a text selection's handle is not a flick.
+            guard let navigator, !isTurning, navigator.currentSelection == nil else { return }
+            let forward = (flick == .left) == (navigator.presentation.readingProgression == .ltr)
+            let edges = pages.edgesOnScreen
+            guard forward ? edges.end : edges.top else {
+                nudge(flick)
+                return
+            }
+            turn(forward: forward, after: flick)
+        }
+
+        /// Goes to the next file's start, or the previous file's end. Not Readium's
+        /// `goForward`, because with `go(to:)` `didJumpTo` tells the app where it landed.
+        private func turn(forward: Bool, after flick: Flick) {
+            guard let navigator else { return }
+            let files = navigator.publication.readingOrder
+            guard let file = pages.fileOnScreen,
+                  let here = files.firstIndex(where: { ReadiumBookOpener.href($0.url()) == file }),
+                  files.indices.contains(here + (forward ? 1 : -1))
+            else {
+                nudge(flick) // The start or the end of the book.
+                return
+            }
+            let next = files[here + (forward ? 1 : -1)]
+            let place = Locator(
+                href: next.url(),
+                mediaType: next.mediaType ?? .xhtml,
+                locations: Locator.Locations(progression: forward ? 0 : 1)
+            )
+            isTurning = true
+            watchNewPages()
+            Task { @MainActor in
+                let moved = await navigator.go(to: place, options: .animated)
+                isTurning = false
+                if moved {
+                    // A line selected on the old page doesn't come along.
+                    navigator.clearSelection()
+                    checkSelection()
+                } else {
+                    nudge(flick)
+                }
+            }
+        }
+
+        /// The page moves 30 points with the finger and springs back, with a light tap,
+        /// like a list row that won't move. With Reduce Motion it only taps.
+        private func nudge(_ flick: Flick) {
+            guard let view = navigator?.view else { return }
+            UIImpactFeedbackGenerator(style: .light, view: view).impactOccurred()
+            guard !UIAccessibility.isReduceMotionEnabled else { return }
+            let distance: CGFloat = flick == .left ? -30 : 30
+            // On the layer, so the page's place and layout stay as they are.
+            let nudge = CAKeyframeAnimation(keyPath: "transform.translation.x")
+            nudge.values = [0, distance, -distance * 0.15, 0]
+            nudge.keyTimes = [0, 0.35, 0.75, 1]
+            nudge.timingFunctions = [
+                CAMediaTimingFunction(name: .easeOut),
+                CAMediaTimingFunction(name: .easeInEaseOut),
+                CAMediaTimingFunction(name: .easeInEaseOut),
+            ]
+            nudge.duration = 0.4
+            nudge.isAdditive = true
+            view.layer.add(nudge, forKey: "nudge")
+        }
+
         // MARK: Pages
 
         /// Gives each page its room at the top, and follows the one on screen.
@@ -211,6 +309,16 @@ struct EPUBReader: UIViewControllerRepresentable {
         }
 
         func navigator(_ navigator: any Navigator, locationDidChange locator: Locator) {
+            show(locator)
+        }
+
+        /// A jump or a turn is done. Readium reports the new place only after it has loaded
+        /// the pages around it, which takes seconds, so the app is told now.
+        func navigator(_ navigator: any Navigator, didJumpTo locator: Locator) {
+            show(locator)
+        }
+
+        private func show(_ locator: Locator) {
             guard let place = ReadingPlace(locator) else { return }
             pages.currentFile = place.href
             updatePages()
@@ -271,21 +379,76 @@ struct EPUBReader: UIViewControllerRepresentable {
         """
 
         /// Room for the big header at the top. `PageWatcher` then gives pages that
-        /// don't start a chapter less. The bottom row sits under the page, so only a small gap.
+        /// don't start a chapter less, and pages that end one room for "Next chapter".
+        /// The bottom row sits under the page, so elsewhere only a small gap.
         func navigatorContentInset(_ navigator: any VisualNavigator) -> UIEdgeInsets? {
-            UIEdgeInsets(top: insets.chapterStart, left: 0, bottom: 16, right: 0)
+            UIEdgeInsets(top: insets.chapterStart, left: 0, bottom: ReaderInsets.gapUnderPage, right: 0)
         }
 
-        /// A link in the book. Readium jumps to it, unless it goes to a page the
-        /// reader leaves out, like the book's own "Contents".
+        /// A link in the book. Readium would jump at once; the app asks the reader first
+        /// when it goes further on. A link to a page the reader leaves out, like the
+        /// book's own "Contents", does nothing.
         func navigator(_ navigator: any VisualNavigator, shouldNavigateToLink link: ReadiumShared.Link) -> Bool {
             guard navigator.publication.readingOrder.firstIndexWithHREF(link.url()) != nil else { return false }
-            watchNewPages()
-            return true
+            Task { await follow(link) }
+            return false
         }
 
-        func navigator(_ navigator: any Navigator, didJumpTo locator: Locator) {
-            updatePages()
+        private func follow(_ link: ReadiumShared.Link) async {
+            let ahead = await paragraphAhead(of: link)
+            if onLink(ReadiumBookOpener.href(link.url()), ahead) {
+                go(to: link)
+            }
+        }
+
+        func go(to link: ReadiumShared.Link) {
+            guard let navigator else { return }
+            watchNewPages()
+            Task { @MainActor in _ = await navigator.go(to: link, options: NavigatorGoOptions()) }
+            // A line selected on the old page doesn't come along.
+            navigator.clearSelection()
+            checkSelection()
+        }
+
+        /// Stands for "further on, we don't know how far", so that the reader is asked.
+        private static let farAhead = 99_999
+
+        /// For a link further on than the screen: the number of its paragraph in its file,
+        /// or 0 when it is in a later file. nil when it is on screen or behind.
+        private func paragraphAhead(of link: ReadiumShared.Link) async -> Int? {
+            guard let navigator, let place = navigator.currentLocation else { return Self.farAhead }
+            let files = navigator.publication.readingOrder
+            guard let here = files.firstIndexWithHREF(place.href),
+                  let there = files.firstIndexWithHREF(link.url())
+            else { return Self.farAhead }
+            if there != here { return there > here ? 0 : nil }
+
+            // In the file on screen. Without a "#fragment", a link goes to its top.
+            guard let anchor = link.url().fragment else { return nil }
+            guard let script = Self.aheadScript(anchor: anchor),
+                  case .success(let value) = await navigator.evaluateJavaScript(script)
+            else { return Self.farAhead }
+            return value as? Int
+        }
+
+        /// Gives the number of the first paragraph at or after the element with id `anchor`,
+        /// when that element is below the screen; else null. The id comes from the book,
+        /// so it goes into the script as a JSON string, never as code.
+        private static func aheadScript(anchor: String) -> String? {
+            let id = anchor.removingPercentEncoding ?? anchor
+            guard let data = try? JSONEncoder().encode(id) else { return nil }
+            let name = String(decoding: data, as: UTF8.self)
+            return """
+            (() => {
+              const target = document.getElementById(\(name)) || document.getElementsByName(\(name))[0];
+              if (!target || target.getBoundingClientRect().top < window.innerHeight) return null;
+              const all = document.getElementsByTagName("p");
+              for (let i = 0; i < all.length; i++) {
+                if (target.compareDocumentPosition(all[i]) & Node.DOCUMENT_POSITION_FOLLOWING) return i;
+              }
+              return all.length;
+            })()
+            """
         }
 
         /// Readium's errors here are about copying protected text. Our books are never protected.
@@ -297,10 +460,14 @@ struct EPUBReader: UIViewControllerRepresentable {
 /// and it never stops another gesture, like text selection or scrolling.
 final class FingerWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
     private let onChange: (_ isDown: Bool) -> Void
+    private let onFlick: (Flick) -> Void
     private var fingers = 0
+    /// Where and when the one finger came down. nil once a second one joins.
+    private var start: (point: CGPoint, time: TimeInterval)?
 
-    init(onChange: @escaping (_ isDown: Bool) -> Void) {
+    init(onChange: @escaping (_ isDown: Bool) -> Void, onFlick: @escaping (Flick) -> Void) {
         self.onChange = onChange
+        self.onFlick = onFlick
         super.init(target: nil, action: nil)
         cancelsTouchesInView = false
         delaysTouchesBegan = false
@@ -309,15 +476,26 @@ final class FingerWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if fingers == 0 { onChange(true) }
+        if fingers == 0 {
+            onChange(true)
+            start = touches.count == 1 ? touches.first.map { ($0.location(in: view), $0.timestamp) } : nil
+        } else {
+            start = nil
+        }
         fingers += touches.count
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let start, let touch = touches.first,
+           let flick = Flick(from: start.point, to: touch.location(in: view), duration: touch.timestamp - start.time) {
+            onFlick(flick)
+        }
+        start = nil
         lifted(touches.count)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        start = nil
         lifted(touches.count)
     }
 
@@ -331,6 +509,7 @@ final class FingerWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
 
     override func reset() {
         super.reset()
+        start = nil
         if fingers > 0 {
             fingers = 0
             onChange(false)
@@ -351,16 +530,18 @@ final class FingerWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
 /// Watches Readium's pages: one web view per book file.
 ///
 /// - Gives each page its room at the top: the big header's at the start of a chapter,
-///   a small gap anywhere else. Readium sets one inset for every page, so this sets
-///   them again, and again whenever Readium changes them.
-/// - Tells `ReaderScroll` how far the page on screen has scrolled. That page's web
-///   view changes with the file, so it is found again after every move.
+///   a small gap anywhere else. And at the bottom, room for "Next chapter" at the end
+///   of a chapter. Readium sets one inset for every page, so this sets them again, and
+///   again whenever Readium changes them.
+/// - Tells `ReaderScroll` how far the page on screen has scrolled, and whether its end
+///   shows. That page's web view changes with the file, so it is found again after every move.
 /// - Hides Readium's own spinner. DESIGN.md: no spinners; "Opening your book" shows instead.
 @MainActor
 private final class PageWatcher {
     /// The book's files in reading order, as `ReadiumBookOpener.href` writes them.
     private let files: [String]
     private let chapterStartFiles: Set<String>
+    private let chapterEndFiles: Set<String>
     private let scroll: ReaderScroll
     /// The file on screen.
     var currentFile: String?
@@ -372,15 +553,45 @@ private final class PageWatcher {
     private struct Page {
         weak var scrollView: UIScrollView?
         var top: CGFloat
+        var bottom: CGFloat
         var observations: [NSKeyValueObservation]
     }
     private var watched: [ObjectIdentifier: Page] = [:]
     private weak var current: UIScrollView?
 
-    init(files: [String], chapterStartFiles: Set<String>, scroll: ReaderScroll) {
+    init(files: [String], chapterStartFiles: Set<String>, chapterEndFiles: Set<String>, scroll: ReaderScroll) {
         self.files = files
         self.chapterStartFiles = chapterStartFiles
+        self.chapterEndFiles = chapterEndFiles
         self.scroll = scroll
+    }
+
+    /// Whether the top and the end of the text on screen show. Neither while it loads.
+    var edgesOnScreen: (top: Bool, end: Bool) {
+        guard let page = webViewOnScreen?.scrollView, page.alpha > 0, page.contentSize.height > 0 else {
+            return (false, false)
+        }
+        // A one-screen page, like the cover, shows both wherever it rests. Turning
+        // back onto it leaves it scrolled down a little.
+        if page.contentSize.height <= page.bounds.height { return (true, true) }
+        return (top: page.contentOffset.y <= 1, end: Self.room(underTextOf: page) >= -1)
+    }
+
+    /// The book file on screen now.
+    var fileOnScreen: String? { webViewOnScreen.flatMap(file(of:)) }
+
+    /// Found by where it is, not by `currentFile`, which follows a move a moment late.
+    private var webViewOnScreen: WKWebView? {
+        guard let root else { return nil }
+        let middle = CGPoint(x: root.bounds.midX, y: root.bounds.midY)
+        return root.allSubviews
+            .compactMap { $0 as? WKWebView }
+            .first { $0.convert($0.bounds, to: root).contains(middle) }
+    }
+
+    /// Points from the end of the text to the bottom of the screen. Below 0 while the end is further down.
+    private static func room(underTextOf scrollView: UIScrollView) -> CGFloat {
+        scrollView.contentOffset.y + scrollView.bounds.height - scrollView.contentSize.height
     }
 
     func update() {
@@ -397,7 +608,9 @@ private final class PageWatcher {
             let file = file(of: webView)
             let startsChapter = file.map(chapterStartFiles.contains) ?? false
             let top = startsChapter ? insets.chapterStart : insets.other
-            watch(webView.scrollView, top: top)
+            let endsChapter = file.map(chapterEndFiles.contains) ?? false
+            let bottom = endsChapter ? max(insets.chapterEnd, ReaderInsets.gapUnderPage) : ReaderInsets.gapUnderPage
+            watch(webView.scrollView, top: top, bottom: bottom)
             if let file, file == currentFile.map(Self.withoutFragment) {
                 current = webView.scrollView
                 if webView.scrollView.alpha > 0 { showPage() }
@@ -436,7 +649,7 @@ private final class PageWatcher {
         if !scroll.pageShown { scroll.pageShown = true }
     }
 
-    private func watch(_ scrollView: UIScrollView, top: CGFloat) {
+    private func watch(_ scrollView: UIScrollView, top: CGFloat, bottom: CGFloat) {
         let id = ObjectIdentifier(scrollView)
         if watched[id] == nil {
             let inset = scrollView.observe(\.contentInset) { [weak self] scrollView, _ in
@@ -445,17 +658,21 @@ private final class PageWatcher {
             let offset = scrollView.observe(\.contentOffset) { [weak self] scrollView, _ in
                 MainActor.assumeIsolated { self?.offsetChanged(scrollView) }
             }
-            watched[id] = Page(scrollView: scrollView, top: top, observations: [inset, offset])
+            let size = scrollView.observe(\.contentSize) { [weak self] scrollView, _ in
+                MainActor.assumeIsolated { self?.offsetChanged(scrollView) }
+            }
+            watched[id] = Page(scrollView: scrollView, top: top, bottom: bottom, observations: [inset, offset, size])
         } else {
             watched[id]?.top = top
+            watched[id]?.bottom = bottom
         }
-        Self.setTop(top, of: scrollView)
+        Self.setRoom(top: top, bottom: bottom, of: scrollView)
     }
 
-    /// Readium set its own inset again: put ours back.
+    /// Readium set its own insets again: put ours back.
     private func insetChanged(_ scrollView: UIScrollView) {
         guard let page = watched[ObjectIdentifier(scrollView)] else { return }
-        Self.setTop(page.top, of: scrollView)
+        Self.setRoom(top: page.top, bottom: page.bottom, of: scrollView)
         if scrollView === current { report() }
     }
 
@@ -467,10 +684,16 @@ private final class PageWatcher {
         guard let current else { return }
         let scrolled = current.contentOffset.y + current.contentInset.top
         if scroll.scrolled != scrolled { scroll.scrolled = scrolled }
+        let isDrawn = current.alpha > 0 && current.contentSize.height > 0
+        let endRoom = isDrawn ? min(max(Self.room(underTextOf: current), 0), insets.chapterEnd) : 0
+        if scroll.endRoom != endRoom { scroll.endRoom = endRoom }
     }
 
-    /// Changes the room at the top. A page that was at its top stays at its top.
-    private static func setTop(_ top: CGFloat, of scrollView: UIScrollView) {
+    /// Changes the room at the top and the bottom. A page that was at its top stays at its top.
+    private static func setRoom(top: CGFloat, bottom: CGFloat, of scrollView: UIScrollView) {
+        if abs(scrollView.contentInset.bottom - bottom) > 0.5 {
+            scrollView.contentInset.bottom = bottom
+        }
         let old = scrollView.contentInset.top
         guard abs(old - top) > 0.5 else { return }
         let wasAtTop = scrollView.contentOffset.y <= -old + 1

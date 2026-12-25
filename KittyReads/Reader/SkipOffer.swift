@@ -1,7 +1,7 @@
 import Foundation
 
-/// The skip message, for a reader who taps a later chapter in the list.
-/// Words are Version A in DESIGN.md (Reader, Skip message words).
+/// The message that asks before a jump ahead, for a later chapter tapped in the list.
+/// Words agreed with Uday (ticket 3.4).
 ///
 /// Going is never blocked. The message only says what gets unlocked.
 nonisolated struct SkipOffer: Sendable, Equatable {
@@ -23,14 +23,14 @@ nonisolated struct SkipOffer: Sendable, Equatable {
     /// "Go to Chapter 5?"
     var title: String { "Go to Chapter \(to)?" }
 
-    /// "This unlocks all chapters up to Chapter 5. Your AI members and your club may talk about them."
+    /// "Everything before it counts as read. Your AI members and your club may give away what happens."
     /// - Parameters:
     ///   - inClub: the book is a club book.
     ///   - aiMemberCount: with one AI member the text says "AI member".
     func text(inClub: Bool, aiMemberCount: Int) -> String {
         let members = aiMemberCount == 1 ? "Your AI member" : "Your AI members"
         let who = inClub ? "\(members) and your club" : members
-        return "This unlocks all chapters up to Chapter \(to). \(who) may talk about them."
+        return "Everything before it counts as read. \(who) may give away what happens."
     }
 
     /// "Go to Chapter 5"
@@ -38,4 +38,17 @@ nonisolated struct SkipOffer: Sendable, Equatable {
 
     /// "Stay on Chapter 2"
     var stayButton: String { "Stay on Chapter \(from)" }
+}
+
+/// A link in the book that takes the reader further on. It asks first.
+/// The words name no chapter, because a link's chapter number isn't always right.
+nonisolated struct LinkOffer: Sendable, Equatable {
+    /// Where the link goes.
+    let href: String
+    let chapter: Int
+
+    static let title = "Jump ahead?"
+    static let text = "Everything before this counts as read. The AI members may give away what happens."
+    static let goButton = "Jump ahead"
+    static let stayButton = "Stay here"
 }

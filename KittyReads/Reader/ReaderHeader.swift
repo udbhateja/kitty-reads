@@ -20,6 +20,8 @@ final class ReaderScroll {
     var atChapterStart = false
     /// The first page is on screen. Until then "Opening your book" covers it.
     var pageShown = false
+    /// Points of empty room showing under the end of the page's text. 0 until the end shows.
+    var endRoom: CGFloat = 0
 }
 
 /// Which header shows, from how far the page has scrolled. No views here, so it can be tested.
@@ -47,6 +49,10 @@ nonisolated struct ReaderInsets: Equatable, Sendable {
     var chapterStart: CGFloat
     /// Any other file: a small gap under the thin bar.
     var other: CGFloat
+    /// Under a chapter's last file: room for "Next chapter".
+    var chapterEnd: CGFloat = 0
+
+    static let gapUnderPage: CGFloat = 16
 
     static let gapUnderHeader: CGFloat = 14
 }

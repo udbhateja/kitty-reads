@@ -27,6 +27,10 @@ nonisolated struct ChapterProgress: Codable, Sendable, Equatable {
         /// How each starts, as lowercase letters and digits, the last one first.
         /// `PassageFinder` finds them in the book's text by these.
         let starts: [String]
+
+        /// The `order` of paragraph `paragraph` in the book's file number `file`.
+        /// No file has as many as 100,000 paragraphs, so later files always come after.
+        static func order(file: Int, paragraph: Int) -> Int { file * 100_000 + paragraph }
     }
 
     /// A new book starts on Chapter 1, with nothing finished.

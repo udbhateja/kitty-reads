@@ -271,6 +271,88 @@ struct ReaderModelTests {
         #expect(reader.reachedChapter == 1)
     }
 
+    @Test func aLinkToALaterChapterAsksBeforeItUnlocks() async {
+        let reader = model()
+        await reader.open()
+        reader.moved(to: place("ch1.xhtml", 0.1))
+
+        #expect(!reader.followsLink(to: "ch3.xhtml#note", ahead: 0))
+        #expect(reader.linkOffer == LinkOffer(href: "ch3.xhtml#note", chapter: 3))
+        #expect(reader.reachedChapter == 1)
+        #expect(reader.jump == nil)
+
+        reader.stayOnPage()
+        #expect(reader.linkOffer == nil)
+        #expect(reader.reachedChapter == 1)
+
+        _ = reader.followsLink(to: "ch3.xhtml#note", ahead: 0)
+        reader.goThroughLink()
+        #expect(reader.linkOffer == nil)
+        #expect(reader.reachedChapter == 3)
+        #expect(reader.jump?.link == "ch3.xhtml#note")
+    }
+
+    @Test func aLinkBackOrAlreadyReachedNeverAsks() async {
+        let reader = model()
+        await reader.open()
+        reader.go(toChapter: 3)
+        reader.moved(to: place("ch2.xhtml", 0.1))
+
+        #expect(reader.followsLink(to: "ch1.xhtml#start", ahead: nil))
+        #expect(reader.followsLink(to: "ch3.xhtml", ahead: 0))
+        #expect(reader.linkOffer == nil)
+    }
+
+    @Test func aLinkFurtherOnInAFileWithSeveralChaptersAsks() async {
+        let reader = model(opener: SharedFileOpener())
+        await reader.open()
+        reader.moved(to: place("h-0.xhtml", 0.1))
+        reader.read(paragraph: 20, startingWith: ["twentieth"], in: "h-0.xhtml")
+
+        // On screen or behind, and already read: no message.
+        #expect(reader.followsLink(to: "h-0.xhtml#c1", ahead: nil))
+        #expect(reader.followsLink(to: "h-0.xhtml#c1", ahead: 12))
+        #expect(reader.linkOffer == nil)
+
+        #expect(!reader.followsLink(to: "h-0.xhtml#c2", ahead: 45))
+        #expect(reader.linkOffer == LinkOffer(href: "h-0.xhtml#c2", chapter: 1))
+
+        reader.goThroughLink()
+        #expect(reader.jump?.link == "h-0.xhtml#c2")
+    }
+
+    @Test func nextChapterOpensAtAChaptersEndWithNoMessage() async {
+        let reader = model()
+        await reader.open()
+        reader.moved(to: place("ch1.xhtml", 0.9))
+        #expect(reader.nextChapter == 2)
+
+        reader.goToNextChapter()
+        #expect(reader.reachedChapter == 2)
+        #expect(reader.jump?.chapter == 2)
+        #expect(reader.linkOffer == nil)
+
+        // A second tap before the new page shows goes nowhere.
+        #expect(reader.nextChapter == nil)
+        reader.goToNextChapter()
+        #expect(reader.reachedChapter == 2)
+    }
+
+    @Test func theLastChapterHasNoNextOne() async {
+        let reader = model()
+        await reader.open()
+        reader.go(toChapter: 3)
+        reader.moved(to: place("ch3.xhtml", 0.9))
+        #expect(reader.nextChapter == nil)
+    }
+
+    @Test func aLinkOutsideTheBookDoesNothing() async {
+        let reader = model()
+        await reader.open()
+        #expect(!reader.followsLink(to: "elsewhere.xhtml", ahead: 0))
+        #expect(reader.linkOffer == nil)
+    }
+
     @Test func opensOnTheSamePageAfterTheAppCloses() async {
         let first = model()
         await first.open()

@@ -167,6 +167,8 @@ private struct ReadingScreen: View {
         _selection = State(initialValue: LineSelection { chapters.chapter(at: $0) })
     }
 
+    /// Measured, so a chapter's last page leaves the right room with any text size.
+    @State private var nextHeight: CGFloat = 0
     /// Measured from the header, so the page leaves the right room with any text size.
     @State private var bigHeight: CGFloat = 0
     @State private var thinHeight: CGFloat = Size.thinHeader
@@ -178,7 +180,7 @@ private struct ReadingScreen: View {
         let other = ReaderInsets.gapUnderHeader
         // Under the big header's torn edge and shadow, with the drawing's 10 pt gap.
         let big = bigHeight + Size.shadowOffset + 10 - pageTop
-        return ReaderInsets(chapterStart: max(other, big), other: other)
+        return ReaderInsets(chapterStart: max(other, big), other: other, chapterEnd: nextHeight)
     }
 
     var body: some View {
@@ -189,6 +191,7 @@ private struct ReadingScreen: View {
                         publication: publication,
                         start: start,
                         chapterStartFiles: book.chapters.startFiles,
+                        chapterEndFiles: book.chapters.endFiles,
                         insets: insets,
                         textSize: model.textSize,
                         jump: model.jump,
@@ -202,7 +205,14 @@ private struct ReadingScreen: View {
                         book.chapters.sharedFile(at: href) != nil
                     } onRead: { href, paragraph, starts in
                         model.read(paragraph: paragraph, startingWith: starts, in: href)
+                    } onLink: { href, ahead in
+                        model.followsLink(to: href, ahead: ahead)
                     }
+                    .overlay(alignment: .bottom) {
+                        NextChapterButton(model: model, scroll: scroll) { nextHeight = $0 }
+                    }
+                    // The button waits below the page until the chapter's end shows.
+                    .clipped()
                     .padding(.top, pageTop)
                 } else {
                     Spacer()
@@ -233,6 +243,21 @@ private struct ReadingScreen: View {
                 OpeningScreen(model: model, onBack: onBack)
             }
         }
+        // A link that goes further on asks first.
+        .overlay {
+            if model.linkOffer != nil {
+                PaperMessage(
+                    title: LinkOffer.title,
+                    text: LinkOffer.text,
+                    mainButton: LinkOffer.goButton,
+                    otherButton: LinkOffer.stayButton,
+                    onMain: model.goThroughLink,
+                    onOther: model.stayOnPage
+                )
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+            }
+        }
+        .motion(Motion.skipMessage, value: model.linkOffer)
     }
 
     /// The bottom row, or "Ask about this line" while a line is selected and the finger is up.
@@ -255,6 +280,35 @@ private struct ReadingScreen: View {
                 }
             }
             .motion(Motion.askBar, value: showsAskBar)
+    }
+}
+
+/// "Next chapter", under the last line of a chapter. It sits in the room the page leaves
+/// there, and comes up with the page as that room scrolls into view, so it never covers text.
+private struct NextChapterButton: View {
+    let model: ReaderModel
+    let scroll: ReaderScroll
+    let onHeight: (CGFloat) -> Void
+
+    /// The button with the room around it.
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        let shows = model.nextChapter != nil && scroll.endRoom > 0
+        Button(action: model.goToNextChapter) {
+            Text("Next chapter").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.paper())
+        .padding(.horizontal, Spacing.screenEdge)
+        .padding(.vertical, 12)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+            height = $0
+            onHeight($0)
+        }
+        .offset(y: shows ? max(0, height - scroll.endRoom) : height)
+        .opacity(shows ? 1 : 0)
+        .allowsHitTesting(shows)
+        .accessibilityHidden(!shows)
     }
 }
 

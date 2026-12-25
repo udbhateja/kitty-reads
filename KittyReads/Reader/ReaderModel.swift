@@ -27,6 +27,8 @@ nonisolated struct ChapterJump: Equatable, Sendable {
     /// The chapter's first file: its index in the book's reading order.
     let file: Int
     let serial: Int
+    /// Where a tapped link goes, when that is what asked. Else the chapter's start.
+    var link: String? = nil
 }
 
 /// A book opened and ready to show.
@@ -70,8 +72,10 @@ final class ReaderModel {
     private(set) var chapterFraction: Double = 0
     /// The book text size from the "Aa" box. Saved on the phone.
     private(set) var textSize: BookTextSize
-    /// Set when the chapter list asks for another chapter. The reader view shows it.
+    /// Set when the chapter list or a link asks for another place. The reader view shows it.
     private(set) var jump: ChapterJump?
+    /// A link in the book that waits for the reader's yes. The reader view shows it.
+    private(set) var linkOffer: LinkOffer?
 
     /// The chapter on screen now.
     var currentChapter: Int { progress.open }
@@ -112,10 +116,12 @@ final class ReaderModel {
         return ChapterRow.rows(names: chapters.chapters.map(\.name), progress: progress)
     }
 
-    /// For the skip message's words. Clubs and AI members come in later tickets,
-    /// so for now the reader is not in a club, and there is more than one AI member.
+    /// For the skip message's words: the book is a club book.
     let inClub: Bool
+    /// Who the "Ask" button shows, and how many the chat has.
     let aiMemberCount: Int
+    /// The file on screen, as the page last reported it.
+    private var pageHref: String?
 
     private let opener: any BookOpener
     private let places: ReadingPlaceStore
@@ -185,6 +191,7 @@ final class ReaderModel {
         guard case .reading(let opened, _) = phase else { return }
 
         let before = progress
+        pageHref = place.href
         if let chapter = opened.chapters.chapter(at: place.href) {
             progress.go(to: chapter)
             chapterFraction = opened.chapters.fraction(at: place.href, progression: place.progression ?? 0)
@@ -208,9 +215,28 @@ final class ReaderModel {
     func read(paragraph index: Int, startingWith starts: [String], in href: String) {
         guard let chapters, let file = chapters.sharedFile(at: href), let chapter = chapters.chapter(at: href) else { return }
         let before = progress
-        // No file has as many as 100,000 paragraphs, so later files always come after.
-        progress.read(to: ChapterProgress.Spot(order: file * 100_000 + index, starts: starts), in: chapter)
+        let order = ChapterProgress.Spot.order(file: file, paragraph: index)
+        progress.read(to: ChapterProgress.Spot(order: order, starts: starts), in: chapter)
         save(place: nil, progress: progress != before ? progress : nil)
+    }
+
+    // MARK: Next chapter
+
+    /// The chapter after the one on screen, when the page shows its chapter's last file.
+    /// Else nil: no "Next chapter" button.
+    var nextChapter: Int? {
+        guard let chapters, let pageHref,
+              let ended = chapters.chapterEnded(at: pageHref, bottom: 1),
+              // Right after a tap the old page is still up: don't go one further.
+              ended == currentChapter, ended < chapters.count
+        else { return nil }
+        return ended + 1
+    }
+
+    /// "Next chapter", at a chapter's end. The next chapter is not a jump, so nothing is asked.
+    func goToNextChapter() {
+        guard let nextChapter else { return }
+        go(toChapter: nextChapter)
     }
 
     // MARK: Chapter list
@@ -221,9 +247,10 @@ final class ReaderModel {
         SkipOffer(tapped: chapter, progress: progress)
     }
 
-    /// Shows the start of a chapter. Going to a later chapter is never blocked:
-    /// it unlocks every chapter before it, and the AI member, quiz and club may use them.
-    func go(toChapter chapter: Int) {
+    /// Shows the start of a chapter, or where `link` points in it. Going to a later chapter
+    /// is never blocked: it unlocks every chapter before it, and the AI member, quiz and
+    /// club may use them.
+    func go(toChapter chapter: Int, link: String? = nil) {
         guard let chapters, (1...chapters.count).contains(chapter) else { return }
         let before = progress
         progress.go(to: chapter)
@@ -231,10 +258,46 @@ final class ReaderModel {
         jump = ChapterJump(
             chapter: chapter,
             file: chapters.chapters[chapter - 1].startFile,
-            serial: (jump?.serial ?? 0) + 1
+            serial: (jump?.serial ?? 0) + 1,
+            link: link
         )
         // The place is saved when the page shows the chapter.
         save(place: nil, progress: progress != before ? progress : nil)
+    }
+
+    // MARK: Links in the book
+
+    /// A link in the book was tapped. Going back is never asked about.
+    /// - Parameters:
+    ///   - href: where it goes. A "#fragment" at the end is fine.
+    ///   - ahead: when that is further on than the screen, the number of its paragraph
+    ///     in its file (0 for a later file). nil when it is on screen or behind.
+    /// - Returns: true when the page should go there now. Else `linkOffer` asks first.
+    func followsLink(to href: String, ahead: Int?) -> Bool {
+        guard let chapters, let chapter = chapters.chapter(at: href) else { return false }
+        if SkipOffer(tapped: chapter, progress: progress) != nil {
+            linkOffer = LinkOffer(href: href, chapter: chapter)
+            return false
+        }
+        // In a file with several chapters, further on in the reached one unlocks more too.
+        if chapter == progress.reached, let ahead, let file = chapters.sharedFile(at: href),
+           ChapterProgress.Spot.order(file: file, paragraph: ahead) > progress.spot?.order ?? -1 {
+            linkOffer = LinkOffer(href: href, chapter: chapter)
+            return false
+        }
+        return true
+    }
+
+    /// "Jump ahead".
+    func goThroughLink() {
+        guard let offer = linkOffer else { return }
+        linkOffer = nil
+        go(toChapter: offer.chapter, link: offer.href)
+    }
+
+    /// "Stay here", or a tap outside the message.
+    func stayOnPage() {
+        linkOffer = nil
     }
 
     // MARK: Text size

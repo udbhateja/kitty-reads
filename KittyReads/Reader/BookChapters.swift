@@ -59,6 +59,9 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
     /// The files where a chapter starts. The big chapter header shows at their top.
     var startFiles: Set<String> { Set(chapters.map { files[$0.startFile] }) }
 
+    /// The last file of each chapter that has a next one. "Next chapter" shows at their end.
+    var endFiles: Set<String> { Set(chapters.dropFirst().map { files[$0.startFile - 1] }) }
+
     /// - Parameters:
     ///   - readingOrder: the book's files, in reading order, with the "Contents" page.
     ///     The reader then leaves out `hiddenFiles` from it.
