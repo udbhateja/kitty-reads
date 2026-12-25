@@ -7,6 +7,9 @@ import Foundation
 protocol AuthService: Sendable {
     /// The signed-in user, or nil.
     func currentUserID() async -> UUID?
+    /// The signed-in user now, and again each time it changes.
+    /// Nil when there is none, also after the server ends the session.
+    func userChanges() async -> AsyncStream<UUID?>
     /// Guest login: Supabase makes a user with no email or password.
     /// The database makes the profile from `name`.
     func signInAsGuest(name: String) async throws -> UUID

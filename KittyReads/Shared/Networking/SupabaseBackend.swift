@@ -6,13 +6,15 @@ import Supabase
 final class SupabaseBackend: Backend {
     let client: SupabaseClient
 
-    init(config: AppConfig) {
+    /// `urlSession` is for tests, which answer in place of the server.
+    init(config: AppConfig, urlSession: URLSession = .shared) {
         client = SupabaseClient(
             supabaseURL: config.supabaseURL,
             supabaseKey: config.supabasePublishableKey,
             options: SupabaseClientOptions(
                 // Use the saved session at launch. Also stops an SDK warning.
-                auth: .init(emitLocalSessionAsInitialSession: true)
+                auth: .init(emitLocalSessionAsInitialSession: true),
+                global: .init(session: urlSession)
             )
         )
     }
@@ -31,6 +33,19 @@ final class SupabaseBackend: Backend {
 
     func currentUserID() async -> UUID? {
         client.auth.currentUser?.id
+    }
+
+    func userChanges() async -> AsyncStream<UUID?> {
+        let changes = client.auth.authStateChanges
+        let (users, continuation) = AsyncStream.makeStream(of: UUID?.self)
+        let task = Task {
+            for await change in changes {
+                continuation.yield(change.session?.user.id)
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return users
     }
 
     func signInAsGuest(name: String) async throws -> UUID {
@@ -62,18 +77,31 @@ final class SupabaseBackend: Backend {
         let functions = client.functions
         do {
             return try await fetchChecked(Reply.self, attempts: 1) {
-                try await functions.invoke(function, options: FunctionInvokeOptions(body: body))
+                do {
+                    return try await functions.invoke(function, options: FunctionInvokeOptions(body: body))
+                } catch let FunctionsError.httpError(code, data) {
+                    // Read the server's answer here: fetchChecked turns every other error into "That didn't work."
+                    throw Self.error(status: code, body: data)
+                }
             }
-        } catch let FunctionsError.httpError(code, data) {
-            throw Self.error(status: code, body: data)
+        } catch AppError.notSignedIn {
+            await checkSession()
+            throw AppError.notSignedIn
         } catch {
             throw AppError.from(error)
         }
     }
 
+    /// The server refused the session. A refresh finds out if it has really ended: then the library
+    /// removes it and Login comes back. A session that still works is only refreshed.
+    private func checkSession() async {
+        // Nothing to show here: the reader already gets "Please sign in again." for the refused call.
+        _ = try? await client.auth.refreshSession()
+    }
+
     /// Our functions answer an error with `{ "error": code }`.
     /// "bad_reply" means the AI's reply was bad twice, so the server gave up.
-    static func error(status: Int, body: Data) -> AppError {
+    nonisolated static func error(status: Int, body: Data) -> AppError {
         struct ServerError: Decodable { let error: String }
         if status == 401 { return .notSignedIn }
         // A body that doesn't decode is still a server error, so nothing is lost here.
