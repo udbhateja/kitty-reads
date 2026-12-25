@@ -25,7 +25,10 @@ serveJson(async (input, userId) => {
   if (!isLanguage(language)) throw new HttpError(400, "bad_language");
   const selected = body.selectedLine ? passage(body.selectedLine, "selectedLine", chapter) : null;
   const passages = list(body.passages, "passages", 10).map((item) => passage(item, "passages", chapter));
-  const lines = numberLines(selected ? [selected, ...passages] : passages);
+  // The selected line is numbered once, in its place, so the AI sees its quotation marks and the lines around it.
+  // Only a line that no passage holds goes in on its own.
+  const inPlace = selected && passages.some((item) => holds(item.text, selected.text));
+  const lines = numberLines(selected && !inPlace ? [selected, ...passages] : passages);
   const messages = answerMessages({
     bookTitle: text(body.bookTitle, "bookTitle", 300),
     author: body.author ? text(body.author, "author", 200) : null,
@@ -79,6 +82,12 @@ function usableSuggestions(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length !== 2) return null;
   const good = value.every((item) => typeof item === "string" && isWhole(item) && isEnglishLetters(item));
   return good ? value.map((item) => item.trim()) : null;
+}
+
+/** True when the passage has the line in it. Spaces are matched loosely. */
+function holds(passage: string, line: string): boolean {
+  const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
+  return tidy(passage).includes(tidy(line));
 }
 
 // The no-spoiler rule in code: a passage from a later chapter stops the whole request.

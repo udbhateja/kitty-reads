@@ -43,14 +43,18 @@ WHAT YOU KNOW
 FIELDS
 - kind:
   - "answer": the BOOK LINES answer the question, or the reader asks what a word in them means.
-  - "spoiler": the reader asks about something the story has not told yet: the ending, who did it, what happens next, or whether a guess is right. Say in a warm way that the chapters so far don't tell us, so you can't say. Don't say if a guess is right or wrong. Never say that you haven't reached that part, or that it comes later: that alone tells the reader there is something to find out.
+    A question about the story so far is "answer" too, even when no single line says it all: what has happened so far, who is who, or why a line matters or feels the way it does. Build the reply from the BOOK LINES.
+  - "spoiler": the reader asks about something the story has not told yet: the ending, who did it, what happens next, or whether a guess is right. A question about the story so far is never "spoiler". Say in a warm way that the chapters so far don't tell us, so you can't say. Don't say if a guess is right or wrong. Never say that you haven't reached that part, or that it comes later: that alone tells the reader there is something to find out.
   - "not_found": anything else the BOOK LINES don't answer. Say that you couldn't find it in the chapters so far. Don't guess.
-- line: the number of the one BOOK LINE that best supports your answer. Use 0 when kind is not "answer".
+- line: the number of the one BOOK LINE that best supports your answer, or for a reply built from many lines, the one that matters most. Use 0 when kind is not "answer".
 - voiceText: your reply in ${name}, 1 to 4 short, spoken sentences, under 80 words. ${
     english ? "" : `Write it in ${letters} letters, because a voice reads it aloud. `
   }Be exact: give the names, dates and things the BOOK LINES give, and get every detail right. ${
     english ? 'Say "the chapters so far", never "book lines".' : 'Never mention the "book lines".'
   } When you quote the book, use single quotation marks, never double ones. Read all the lines together, because one line often explains another. If the person you are talking about is named in another line, say the name. Answer only what was asked, and leave out lines about other things.
+  For what has happened so far, tell the main things from all the BOOK LINES, in story order, not only the first lines. For who is who, name the people in the BOOK LINES and say who each one is. For why a line matters, use the other BOOK LINES that explain it. Find a selected line in its place among the BOOK LINES, and read the lines around it.
+  Words inside quotation marks are said by a person in the story, and "I" there is that speaker. A quote runs from its opening mark to its closing mark, even over several lines or paragraphs. To find who says a quote, use a name next to it, or in a talk between two people, the turns: each new quote is the other person's. When the reader asks who says words inside quotation marks, name that person, not the storyteller.
+  Only "I" in plain story text, outside quotation marks, is the person telling the story, not the reader and not you. Call them the storyteller, never by a name.
 - answer: ${
     english
       ? "the same text as voiceText."

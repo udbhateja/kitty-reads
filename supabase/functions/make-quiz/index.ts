@@ -5,6 +5,7 @@
 //      `language` is the language of the reader's last chat, or "en-IN" before the first one.
 // Out: { questions: [{ question, choices: four strings, right: 0 to 3, quote: { chapter, text } }] }
 //      5 or 6 checked questions. The app shows 5; a 6th is a spare in case the app's own check drops one.
+//      The AI is asked for 7, so one bad question can be dropped without asking again.
 //
 // Questions and choices are in English letters. The quote is the book's own line, never the AI's words.
 // One quiz counts as one "ask" use, so it shares the 50 AI questions a day.
@@ -17,6 +18,8 @@ import { QUIZ_SCHEMA, quizMessages } from "./prompt.ts";
 
 /** The app shows this many. */
 const NEEDED = 5;
+/** The app takes 5 or 6. */
+const MOST = 6;
 const MAX_QUESTION = 300;
 const MAX_CHOICE = 120;
 
@@ -86,13 +89,13 @@ function goodQuestions(value: unknown, lines: Line[], language: Language): QuizQ
     else good.push(shuffled(result));
   });
   if (good.length < NEEDED) throw new BadReply(problems.join("; ") || `make ${NEEDED} questions`);
-  return good;
+  return good.slice(0, MOST);
 }
 
 /** The question ready to use, or what is wrong with it. */
 function checkQuestion(item: unknown, lines: Line[], earlier: QuizQuestion[], language: Language): QuizQuestion | string {
   if (typeof item !== "object" || item === null) return "not an object";
-  const { question, choices, right, line, proof } = item as Record<string, unknown>;
+  const { question, choices, right, line, proof, rightInEnglish } = item as Record<string, unknown>;
 
   if (typeof question !== "string" || !question.trim()) return "question is empty";
   if (question.length > MAX_QUESTION) return "question is too long";
@@ -114,6 +117,12 @@ function checkQuestion(item: unknown, lines: Line[], earlier: QuizQuestion[], la
   // Copying the words that prove the answer keeps the right choice true to the book, also in another language.
   if (typeof proof !== "string" || !plain(proof)) return "proof is empty";
   if (!` ${plain(source.text)} `.includes(` ${plain(proof)} `)) return "proof must be words copied from its line";
+  // The same check in every language: the right answer, in English, is made of its line's words.
+  // A right choice the AI made up ("held from behind" for "carrying it behind") fails here.
+  if (typeof rightInEnglish !== "string" || !contentWords(rightInEnglish).length || !isEnglishLetters(rightInEnglish)) {
+    return "rightInEnglish is empty";
+  }
+  if (!onlyWordsOf(rightInEnglish, source.text)) return "rightInEnglish must use only words from its line";
 
   const asked = endsAsQuestion(question.trim());
   // A short right choice like "Yes" can be in any question, so only longer ones count.
@@ -122,6 +131,10 @@ function checkQuestion(item: unknown, lines: Line[], earlier: QuizQuestion[], la
     return "the question gives the answer away";
   }
   if (earlier.some((other) => plain(other.question) === plain(asked))) return "the same question twice";
+  // "Spaniel" next to "Curly-haired spaniel" makes two right choices.
+  if (answers.some((choice, index) => index !== right && partOf(plain(choice), rightChoice))) {
+    return "a wrong choice is part of the right one";
+  }
   // In English the right choice can be held up against its line. Other languages are translated, so they can't.
   if (language === "en-IN" && !usesWordsOf(answers[right as number], source.text)) {
     return "the right choice must use words from its line";
@@ -144,9 +157,26 @@ function shuffled(question: QuizQuestion): QuizQuestion {
 /** True when the choice has a word that carries meaning and is in the line too ("carrying" matches "carry"). */
 function usesWordsOf(choice: string, line: string): boolean {
   const lineWords = plain(line).split(" ");
-  return plain(choice).split(" ")
-    .filter((word) => /\d/.test(word) || (word.length >= 3 && !SMALL_WORDS.has(word)))
-    .some((word) => lineWords.some((other) => other === word || (word.length >= 5 && other.startsWith(word.slice(0, 5)))));
+  return contentWords(choice).some((word) => inWords(word, lineWords));
+}
+
+/** True when every word that carries meaning is in the line. */
+function onlyWordsOf(answer: string, line: string): boolean {
+  const lineWords = plain(line).split(" ");
+  return contentWords(answer).every((word) => inWords(word, lineWords));
+}
+
+function contentWords(text: string): string[] {
+  return plain(text).split(" ").filter((word) => /\d/.test(word) || (word.length >= 3 && !SMALL_WORDS.has(word)));
+}
+
+function inWords(word: string, words: string[]): boolean {
+  return words.some((other) => other === word || (word.length >= 5 && other.startsWith(word.slice(0, 5))));
+}
+
+/** True when one plain answer is the other one, or all of it is inside the other one. */
+function partOf(a: string, b: string): boolean {
+  return ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `);
 }
 
 /** Lowercase letters and numbers, single spaces: for comparing answers. */
