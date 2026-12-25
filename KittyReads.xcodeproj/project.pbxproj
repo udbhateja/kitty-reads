@@ -1,0 +1,453 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4B5244000000000000000001 /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 4B5244000000000000000002 /* ReadiumShared */; };
+		4B5244000000000000000003 /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = 4B5244000000000000000004 /* ReadiumStreamer */; };
+		4B5244000000000000000005 /* ReadiumNavigator in Frameworks */ = {isa = PBXBuildFile; productRef = 4B5244000000000000000006 /* ReadiumNavigator */; };
+		4B5244000000000000000007 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 4B5244000000000000000008 /* Supabase */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		4B5244000000000000000009 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4B524400000000000000000A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4B524400000000000000000B;
+			remoteInfo = KittyReads;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		4B524400000000000000000C /* KittyReads.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KittyReads.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4B524400000000000000000D /* KittyReadsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KittyReadsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4B524400000000000000000E /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		4B524400000000000000000F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		4B5244000000000000000010 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		4B5244000000000000000011 /* KittyReads */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = KittyReads;
+			sourceTree = "<group>";
+		};
+		4B5244000000000000000012 /* KittyReadsTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = KittyReadsTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4B5244000000000000000013 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4B5244000000000000000001 /* ReadiumShared in Frameworks */,
+				4B5244000000000000000003 /* ReadiumStreamer in Frameworks */,
+				4B5244000000000000000005 /* ReadiumNavigator in Frameworks */,
+				4B5244000000000000000007 /* Supabase in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4B5244000000000000000014 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4B5244000000000000000015 = {
+			isa = PBXGroup;
+			children = (
+				4B5244000000000000000010 /* README.md */,
+				4B5244000000000000000011 /* KittyReads */,
+				4B5244000000000000000012 /* KittyReadsTests */,
+				4B5244000000000000000016 /* Config */,
+				4B5244000000000000000017 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4B5244000000000000000016 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				4B524400000000000000000E /* App.xcconfig */,
+				4B524400000000000000000F /* Info.plist */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		4B5244000000000000000017 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4B524400000000000000000C /* KittyReads.app */,
+				4B524400000000000000000D /* KittyReadsTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4B524400000000000000000B /* KittyReads */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4B5244000000000000000018 /* Build configuration list for PBXNativeTarget "KittyReads" */;
+			buildPhases = (
+				4B5244000000000000000019 /* Sources */,
+				4B5244000000000000000013 /* Frameworks */,
+				4B524400000000000000001A /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4B5244000000000000000011 /* KittyReads */,
+			);
+			name = KittyReads;
+			packageProductDependencies = (
+				4B5244000000000000000002 /* ReadiumShared */,
+				4B5244000000000000000004 /* ReadiumStreamer */,
+				4B5244000000000000000006 /* ReadiumNavigator */,
+				4B5244000000000000000008 /* Supabase */,
+			);
+			productName = KittyReads;
+			productReference = 4B524400000000000000000C /* KittyReads.app */;
+			productType = "com.apple.product-type.application";
+		};
+		4B524400000000000000001B /* KittyReadsTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4B524400000000000000001C /* Build configuration list for PBXNativeTarget "KittyReadsTests" */;
+			buildPhases = (
+				4B524400000000000000001D /* Sources */,
+				4B5244000000000000000014 /* Frameworks */,
+				4B524400000000000000001E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4B524400000000000000001F /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				4B5244000000000000000012 /* KittyReadsTests */,
+			);
+			name = KittyReadsTests;
+			packageProductDependencies = (
+			);
+			productName = KittyReadsTests;
+			productReference = 4B524400000000000000000D /* KittyReadsTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4B524400000000000000000A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					4B524400000000000000000B = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					4B524400000000000000001B = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 4B524400000000000000000B;
+					};
+				};
+			};
+			buildConfigurationList = 4B5244000000000000000020 /* Build configuration list for PBXProject "KittyReads" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 4B5244000000000000000015;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4B5244000000000000000021 /* XCRemoteSwiftPackageReference "swift-toolkit" */,
+				4B5244000000000000000022 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4B5244000000000000000017 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4B524400000000000000000B /* KittyReads */,
+				4B524400000000000000001B /* KittyReadsTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4B524400000000000000001A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4B524400000000000000001E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4B5244000000000000000019 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4B524400000000000000001D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4B524400000000000000001F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4B524400000000000000000B /* KittyReads */;
+			targetProxy = 4B5244000000000000000009 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		4B5244000000000000000023 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		4B5244000000000000000024 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SDKROOT = iphoneos;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4B5244000000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4B524400000000000000000E /* App.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Kitty Reads";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.kittyreads.bookclub;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		4B5244000000000000000026 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 4B524400000000000000000E /* App.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Kitty Reads";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.kittyreads.bookclub;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		4B5244000000000000000027 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.kittyreads.bookclub.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/KittyReads.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/KittyReads";
+			};
+			name = Debug;
+		};
+		4B5244000000000000000028 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.kittyreads.bookclub.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/KittyReads.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/KittyReads";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4B5244000000000000000020 /* Build configuration list for PBXProject "KittyReads" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B5244000000000000000023 /* Debug */,
+				4B5244000000000000000024 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4B5244000000000000000018 /* Build configuration list for PBXNativeTarget "KittyReads" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B5244000000000000000025 /* Debug */,
+				4B5244000000000000000026 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4B524400000000000000001C /* Build configuration list for PBXNativeTarget "KittyReadsTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B5244000000000000000027 /* Debug */,
+				4B5244000000000000000028 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		4B5244000000000000000021 /* XCRemoteSwiftPackageReference "swift-toolkit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/readium/swift-toolkit.git";
+			requirement = {
+				kind = exactVersion;
+				version = 3.11.1;
+			};
+		};
+		4B5244000000000000000022 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift.git";
+			requirement = {
+				kind = exactVersion;
+				version = 2.56.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		4B5244000000000000000002 /* ReadiumShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4B5244000000000000000021 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
+			productName = ReadiumShared;
+		};
+		4B5244000000000000000004 /* ReadiumStreamer */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4B5244000000000000000021 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
+			productName = ReadiumStreamer;
+		};
+		4B5244000000000000000006 /* ReadiumNavigator */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4B5244000000000000000021 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
+			productName = ReadiumNavigator;
+		};
+		4B5244000000000000000008 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4B5244000000000000000022 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4B524400000000000000000A /* Project object */;
+}

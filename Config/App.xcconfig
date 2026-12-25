@@ -1,0 +1,10 @@
+// Settings for the app's server.
+//
+// These two values are safe to share: they are the public ones, and the
+// database's access rules protect the data. Never put the Sarvam key or a
+// Supabase secret key here. Those live only in Supabase secrets.
+//
+// xcconfig treats "//" as a comment, so the URL has "$()" in the middle.
+
+SUPABASE_URL = https:/$()/wichexjndbocigyurbpd.supabase.co
+SUPABASE_PUBLISHABLE_KEY = sb_publishable_yNdKww1JyAxM9hwapepzNw_5VwQLIT8
