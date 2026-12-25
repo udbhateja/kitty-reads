@@ -177,7 +177,7 @@ struct FindBookModelTests {
 
         model.read(hound)
 
-        #expect(model.bookToRead == ReaderBook(id: "gutenberg-\(hound.id)", title: hound.title, file: downloader.fileURL(for: hound)))
+        #expect(model.bookToRead == ReaderBook(id: "gutenberg-\(hound.id)", title: hound.title, file: downloader.fileURL(for: hound), author: hound.author))
     }
 
     @Test func readDoesNothingForABookNotOnThePhone() {

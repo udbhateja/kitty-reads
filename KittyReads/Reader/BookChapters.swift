@@ -21,6 +21,11 @@ nonisolated struct BookChapters: Sendable, Equatable {
         let title: String
         /// Where the chapter starts: its file's index in the book's reading order.
         let startFile: Int
+
+        /// The title without "Chapter 2." in front, because the number shows on its own.
+        /// "Chapter 2. The Curse of the Baskervilles" gives "The Curse of the Baskervilles".
+        /// Empty when the title is only a number, like "CHAPTER 2".
+        var name: String { BookChapters.name(fromTitle: title) }
     }
 
     /// One top-level entry of the book's table of contents.
@@ -31,18 +36,27 @@ nonisolated struct BookChapters: Sendable, Equatable {
     }
 
     let chapters: [Chapter]
-    /// The book's files in reading order, without fragments.
+    /// The book's own "Contents" page. It shows the names of later chapters, so
+    /// the reader leaves it out (agreed with Uday, 25 Dec 2026). The chapter list does its job.
+    let hiddenFiles: Set<String>
+    /// The book's files in reading order, without fragments and without `hiddenFiles`.
+    /// `Chapter.startFile` counts in this list.
     private let files: [String]
+    /// Where the last chapter ends: the file of Gutenberg's license, or the end of the book.
+    private let endFile: Int
 
     var count: Int { chapters.count }
 
+    /// The files where a chapter starts. The big chapter header shows at their top.
+    var startFiles: Set<String> { Set(chapters.map { files[$0.startFile] }) }
+
     /// - Parameters:
-    ///   - readingOrder: the book's files, in reading order.
+    ///   - readingOrder: the book's files, in reading order, with the "Contents" page.
+    ///     The reader then leaves out `hiddenFiles` from it.
     ///   - tableOfContents: the top-level entries, in book order.
     ///   - bookTitle: used to spot the title page when the book has no "Contents" entry.
     init(readingOrder: [String], tableOfContents: [Entry], bookTitle: String?) {
         let files = readingOrder.map(Self.file)
-        self.files = files
 
         // Each entry with the index of its file. Entries for files not in the book are dropped.
         var entries: [(entry: Entry, file: Int)] = tableOfContents.compactMap { entry in
@@ -50,11 +64,14 @@ nonisolated struct BookChapters: Sendable, Equatable {
         }
 
         // Gutenberg's license at the end.
+        let licenseFile = entries.first { Self.isLicense($0.entry) }?.file
         entries.removeAll { Self.isLicense($0.entry) }
 
         // The title page and "Contents" at the start, and every file before them.
+        var contentsFile: Int?
         if let contents = entries.prefix(6).last(where: { Self.isContents($0.entry.title) }) {
             entries.removeAll { $0.file <= contents.file }
+            contentsFile = contents.file
         } else if let first = entries.first, Self.isBookTitle(first.entry.title, bookTitle) {
             entries.removeAll { $0.file <= first.file }
         }
@@ -72,16 +89,71 @@ nonisolated struct BookChapters: Sendable, Equatable {
         // No usable table of contents: each file is a chapter.
         if chapters.isEmpty {
             chapters = files.indices.map { Chapter(number: $0 + 1, title: "", startFile: $0) }
+            contentsFile = nil
         }
-        self.chapters = chapters
+
+        // The license only ends the last chapter if it comes after it.
+        let lastStart = chapters.last?.startFile ?? 0
+        var end = files.count
+        if let licenseFile, licenseFile > lastStart {
+            end = licenseFile
+        }
+
+        // Leave out "Contents". It comes before every chapter, so a chapter
+        // never starts in it. Indexes after it move down by one.
+        guard let contentsFile else {
+            self.files = files
+            self.chapters = chapters
+            self.hiddenFiles = []
+            self.endFile = end
+            return
+        }
+        func shown(_ index: Int) -> Int { index > contentsFile ? index - 1 : index }
+        var shownFiles = files
+        shownFiles.remove(at: contentsFile)
+        self.files = shownFiles
+        self.hiddenFiles = [files[contentsFile]]
+        self.chapters = chapters.map { Chapter(number: $0.number, title: $0.title, startFile: shown($0.startFile)) }
+        self.endFile = shown(end)
+    }
+
+    /// How far into its chapter a place is, from 0 (its start) to 1 (its end).
+    ///
+    /// The cover and title page before Chapter 1 give 0.
+    /// The license after the last chapter gives 1.
+    /// - Parameters:
+    ///   - href: the file the place is in. A "#fragment" at the end is fine.
+    ///   - progression: how far into that file, from 0 to 1, as Readium gives it.
+    /// - Returns: 0 when the file is not part of the book.
+    func fraction(at href: String, progression: Double) -> Double {
+        guard let index = files.firstIndex(of: Self.file(href)),
+              let number = chapter(at: href)
+        else { return 0 }
+        let start = chapters[number - 1].startFile
+        let end = number < count ? chapters[number].startFile : endFile
+        guard index >= start else { return 0 }
+        guard index < end else { return 1 }
+        let inFile = min(max(progression, 0), 1)
+        return (Double(index - start) + inFile) / Double(end - start)
+    }
+
+    /// How far into the whole book, from 0 to 1, for the one progress bar.
+    /// Each chapter fills an equal part, so the bar matches "Chapter 2 of 15".
+    /// - Parameters:
+    ///   - chapter: the chapter on screen, from 1.
+    ///   - fraction: how far into it, from 0 to 1.
+    func bookProgress(chapter: Int, fraction: Double) -> Double {
+        guard count > 0 else { return 0 }
+        let done = Double(min(max(chapter, 1), count) - 1) + min(max(fraction, 0), 1)
+        return done / Double(count)
     }
 
     /// The chapter a place in the book is in.
     ///
-    /// The cover, title page and "Contents" count as Chapter 1.
+    /// The cover and title page count as Chapter 1.
     /// The license after the last chapter counts as the last chapter.
     /// - Parameter href: the file the place is in. A "#fragment" at the end is fine.
-    /// - Returns: nil when the file is not part of the book.
+    /// - Returns: nil when the file is not part of the book, or is hidden like "Contents".
     func chapter(at href: String) -> Int? {
         guard let index = files.firstIndex(of: Self.file(href)) else { return nil }
         return chapters.last(where: { $0.startFile <= index })?.number ?? 1
@@ -109,6 +181,21 @@ nonisolated struct BookChapters: Sendable, Equatable {
         guard let bookTitle else { return false }
         let book = plain(bookTitle)
         return !book.isEmpty && plain(title) == book
+    }
+
+    /// "Chapter 2. The Curse", "CHAPTER II: The Curse" and "II. The Curse" all give "The Curse".
+    /// "CHAPTER 2" gives "". A title with no number in front stays as it is.
+    static func name(fromTitle title: String) -> String {
+        let oneLine = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // "Chapter" and a number, with or without a mark after it.
+        let withWord = #/^(?i:chapter\s+(?:\d+|[ivxlcdm]+))\b\s*[.:—–-]?\s*/#
+        // A number alone needs a mark after it, so "I Remember" keeps its "I".
+        // Only real Roman numbers count, so "Mill: The Floss" keeps its "Mill".
+        let numberOnly = #/^(?:\d+|(?i:m{0,4}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})))[.:]\s+/#
+        if let match = oneLine.prefixMatch(of: withWord) ?? oneLine.prefixMatch(of: numberOnly) {
+            return String(oneLine[match.range.upperBound...])
+        }
+        return oneLine
     }
 
     /// Lowercase letters, digits and single spaces only: "A STUDY IN SCARLET." becomes "a study in scarlet".

@@ -10,12 +10,23 @@ nonisolated struct ReaderBook: Hashable, Sendable, Identifiable {
     let title: String
     /// The EPUB on the phone.
     let file: URL
+    /// Shown in the big header's top row when a chapter has no name. nil for anonymous books.
+    var author: String? = nil
 }
 
 extension ReaderBook {
     init(_ book: GutenbergBook, file: URL) {
-        self.init(id: "gutenberg-\(book.id)", title: book.title, file: file)
+        self.init(id: "gutenberg-\(book.id)", title: book.title, file: file, author: book.author)
     }
+}
+
+/// A request to show the start of a chapter, from the chapter list.
+/// `serial` goes up with each request, so tapping the same chapter twice still jumps.
+nonisolated struct ChapterJump: Equatable, Sendable {
+    let chapter: Int
+    /// The chapter's first file: its index in the book's reading order.
+    let file: Int
+    let serial: Int
 }
 
 /// A book opened and ready to show.
@@ -23,6 +34,8 @@ struct OpenedBook {
     let chapters: BookChapters
     /// For Readium's navigator. nil for a fake book in tests and previews.
     let publication: Publication?
+    /// The scene in the big chapter header, from the book's subjects.
+    var scene: BookScene = .plain
 }
 
 /// Opens an EPUB on the phone. Readium in the app, a fake in tests and previews.
@@ -53,15 +66,57 @@ final class ReaderModel {
     /// Saved on the phone with every change.
     private(set) var progress = ChapterProgress()
 
+    /// How far into the chapter on screen, from 0 to 1.
+    private(set) var chapterFraction: Double = 0
+    /// The book text size from the "Aa" box. Saved on the phone.
+    private(set) var textSize: BookTextSize
+    /// Set when the chapter list asks for another chapter. The reader view shows it.
+    private(set) var jump: ChapterJump?
+
     /// The chapter on screen now.
     var currentChapter: Int { progress.open }
     /// The highest chapter the reader has opened. The AI member, quiz and club
     /// may use chapters up to this one, never later ones.
     var reachedChapter: Int { progress.reached }
 
+    /// The book's chapters, once it is open.
+    var chapters: BookChapters? {
+        guard case .reading(let opened, _) = phase else { return nil }
+        return opened.chapters
+    }
+
+    /// "Chapter 2 of 15". nil until the book is open.
+    var chapterText: String? {
+        guard let chapters else { return nil }
+        return "Chapter \(currentChapter) of \(chapters.count)"
+    }
+
+    /// The one progress bar for the whole book, from 0 to 1.
+    var bookProgress: Double {
+        chapters?.bookProgress(chapter: currentChapter, fraction: chapterFraction) ?? 0
+    }
+
+    /// The chapter on screen, for the header. nil until the book is open.
+    var currentChapterInfo: BookChapters.Chapter? {
+        guard let chapters, chapters.count > 0 else { return nil }
+        return chapters.chapters[min(currentChapter, chapters.count) - 1]
+    }
+
+    /// The chapter list. Names of later chapters are never in it.
+    var chapterRows: [ChapterRow] {
+        guard let chapters else { return [] }
+        return ChapterRow.rows(names: chapters.chapters.map(\.name), progress: progress)
+    }
+
+    /// For the skip message's words. Clubs and AI members come in later tickets,
+    /// so for now the reader is not in a club, and there is more than one AI member.
+    let inClub: Bool
+    let aiMemberCount: Int
+
     private let opener: any BookOpener
     private let places: ReadingPlaceStore
     private let chapterStore: ChapterProgressStore
+    private let textSizes: BookTextSizeStore
     /// Saves run one after another, so an older place never overwrites a newer one.
     private var lastSave: Task<Void, Never>?
 
@@ -71,12 +126,19 @@ final class ReaderModel {
         book: ReaderBook,
         opener: any BookOpener = ReadiumBookOpener(),
         places: ReadingPlaceStore = ReadingPlaceStore(),
-        chapterStore: ChapterProgressStore = ChapterProgressStore()
+        chapterStore: ChapterProgressStore = ChapterProgressStore(),
+        textSizes: BookTextSizeStore = BookTextSizeStore(),
+        inClub: Bool = false,
+        aiMemberCount: Int = 3
     ) {
         self.book = book
         self.opener = opener
         self.places = places
         self.chapterStore = chapterStore
+        self.textSizes = textSizes
+        self.inClub = inClub
+        self.aiMemberCount = aiMemberCount
+        textSize = textSizes.size
     }
 
     /// Opens the book at the saved place. "Try again" calls it too.
@@ -108,7 +170,10 @@ final class ReaderModel {
             Self.log.error("Chapter progress for \(self.book.id, privacy: .public) can't be read: \(error)")
         }
 
-        phase = .reading(opened, startAt: place)
+        // A place on a page the reader leaves out, like the book's own
+        // "Contents", opens at the beginning instead.
+        let start = place.flatMap { opened.chapters.chapter(at: $0.href) == nil ? nil : $0 }
+        phase = .reading(opened, startAt: start)
     }
 
     /// The reader turned a page or scrolled. Saves the place, and the chapter if it changed.
@@ -118,9 +183,47 @@ final class ReaderModel {
         let before = progress
         if let chapter = opened.chapters.chapter(at: place.href) {
             progress.go(to: chapter)
+            chapterFraction = opened.chapters.fraction(at: place.href, progression: place.progression ?? 0)
         }
-        let changed = progress != before ? progress : nil
+        save(place: place, progress: progress != before ? progress : nil)
+    }
 
+    // MARK: Chapter list
+
+    /// The skip message for a tapped chapter, or nil when it is already reached
+    /// and opens with no message.
+    func skipOffer(for chapter: Int) -> SkipOffer? {
+        SkipOffer(tapped: chapter, progress: progress)
+    }
+
+    /// Shows the start of a chapter. Going to a later chapter is never blocked:
+    /// it unlocks every chapter before it, and the AI member, quiz and club may use them.
+    func go(toChapter chapter: Int) {
+        guard let chapters, (1...chapters.count).contains(chapter) else { return }
+        let before = progress
+        progress.go(to: chapter)
+        chapterFraction = 0
+        jump = ChapterJump(
+            chapter: chapter,
+            file: chapters.chapters[chapter - 1].startFile,
+            serial: (jump?.serial ?? 0) + 1
+        )
+        // The place is saved when the page shows the chapter.
+        save(place: nil, progress: progress != before ? progress : nil)
+    }
+
+    // MARK: Text size
+
+    /// A tap on "Aa": 18, 21, 24, then 18 again. Remembered on the phone.
+    func changeTextSize() {
+        textSize = textSize.next
+        textSizes.size = textSize
+    }
+
+    // MARK: Saving
+
+    private func save(place: ReadingPlace?, progress changed: ChapterProgress?) {
+        guard place != nil || changed != nil else { return }
         let previous = lastSave
         let bookID = book.id
         let places = places
@@ -128,7 +231,9 @@ final class ReaderModel {
         lastSave = Task {
             await previous?.value
             do {
-                try await places.save(place, for: bookID)
+                if let place {
+                    try await places.save(place, for: bookID)
+                }
                 if let changed {
                     try await chapterStore.save(changed, for: bookID)
                 }

@@ -4,6 +4,7 @@ import SwiftUI
 // With Reduce Motion on, things appear at once and stay still.
 enum Motion {
     static let askBar = Animation.easeOut(duration: 0.22)
+    static let skipMessage = Animation.easeOut(duration: 0.22)
     static let myMessage = Animation.easeOut(duration: 0.25)
     static let scrollToAnswer = Animation.easeInOut(duration: 0.3)
     /// Member picture tilts while thinking or speaking.

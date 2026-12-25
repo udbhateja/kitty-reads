@@ -6,6 +6,22 @@ nonisolated struct ReadingPlace: Codable, Sendable, Equatable {
     let href: String
     /// Readium's `Locator` as JSON. Opening the book at it lands on the same page.
     let locator: String
+
+    /// How far into its file the place is, from 0 to 1, read from the locator.
+    /// nil when the locator doesn't say. The progress bar then counts it as the file's start.
+    var progression: Double? {
+        // A locator without it is normal, so there is no error to show.
+        guard let saved = try? JSONDecoder().decode(SavedLocator.self, from: Data(locator.utf8)) else { return nil }
+        return saved.locations?.progression
+    }
+
+    /// The one part of Readium's locator JSON that the progress bar needs.
+    private struct SavedLocator: Decodable {
+        struct Locations: Decodable {
+            let progression: Double?
+        }
+        let locations: Locations?
+    }
 }
 
 /// Saves each book's `ReadingPlace` on the phone, so the book opens where the

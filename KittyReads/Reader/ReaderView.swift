@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The reader: the book where you left it.
-/// Ticket 3.1 shows a thin header and the book. The chapter header, progress
-/// and Ask come in later tickets.
+/// The reader: the book where you left it, with the chapter header,
+/// progress and the chapter list.
 struct ReaderView: View {
     @State private var model: ReaderModel
+    @State private var scroll = ReaderScroll()
+    @State private var showsChapters = false
     @Environment(\.dismiss) private var dismiss
 
     init(book: ReaderBook) {
@@ -17,90 +18,167 @@ struct ReaderView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ReaderHeader(title: model.book.title) { dismiss() }
-                .zIndex(1)
-
-            ReaderContent(model: model)
-                // Tucks under the header's torn edge.
-                .padding(.top, -TornEdge.depth)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .background(Color.page)
-        .toolbar(.hidden, for: .navigationBar)
-        .task { await model.open() }
+        content
+            .background(Color.page)
+            .toolbar(.hidden, for: .navigationBar)
+            .task { await model.open() }
+            .fullScreenCover(isPresented: $showsChapters) {
+                ChapterListView(model: model)
+            }
     }
-}
 
-/// One view for each phase.
-private struct ReaderContent: View {
-    let model: ReaderModel
-
-    var body: some View {
+    @ViewBuilder
+    private var content: some View {
         switch model.phase {
         case .opening:
-            OpeningBook()
-                .safeAreaPadding(.top, TornEdge.depth)
+            OpeningScreen(model: model) { dismiss() }
 
         case .failed:
-            NoteStrip(
-                icon: "exclamationmark.triangle.fill",
-                text: "This book didn’t open.",
-                buttonTitle: "Try again"
-            ) {
-                await model.open()
+            VStack(spacing: 0) {
+                BookNameHeader(title: model.book.title) { dismiss() }
+                    .zIndex(1)
+                NoteStrip(
+                    icon: "exclamationmark.triangle.fill",
+                    text: "This book didn’t open.",
+                    buttonTitle: "Try again"
+                ) {
+                    await model.open()
+                }
+                .padding(.top, 12)
+                .frame(maxHeight: .infinity, alignment: .top)
             }
-            .padding(.top, TornEdge.depth + 12)
-            .frame(maxHeight: .infinity, alignment: .top)
 
         case .reading(let book, let start):
-            if let publication = book.publication {
-                EPUBReader(publication: publication, start: start) { place in
-                    model.moved(to: place)
-                }
-                .ignoresSafeArea(edges: .bottom)
+            ReadingScreen(model: model, book: book, start: start, scroll: scroll, onBack: { dismiss() }) {
+                showsChapters = true
             }
         }
     }
 }
 
-/// Thin `blueHeader` with the back arrow and the book's name in `label`
-/// (DESIGN.md, Reader states). Like `ThinHeader`, with the smaller title.
-private struct ReaderHeader: View {
-    let title: String
+/// "Opening your book": the thin header with the book's name and "Aa", then still bars.
+private struct OpeningScreen: View {
+    let model: ReaderModel
     let onBack: () -> Void
 
-    @ScaledMetric(relativeTo: .title) private var arrowSize: CGFloat = 22
+    var body: some View {
+        VStack(spacing: 0) {
+            BookNameHeader(title: model.book.title, textSize: model.textSize, onTextSize: model.changeTextSize, onBack: onBack)
+                .zIndex(1)
+            OpeningBook()
+                // Tucks under the header's torn edge.
+                .padding(.top, -TornEdge.depth)
+                .safeAreaPadding(.top, TornEdge.depth)
+        }
+        .background(Color.page)
+    }
+}
+
+/// The book with its header and bottom row.
+private struct ReadingScreen: View {
+    let model: ReaderModel
+    let book: OpenedBook
+    let start: ReadingPlace?
+    let scroll: ReaderScroll
+    let onBack: () -> Void
+    let onChapters: () -> Void
+
+    /// Measured from the header, so the page leaves the right room with any text size.
+    @State private var bigHeight: CGFloat = 0
+    @State private var thinHeight: CGFloat = Size.thinHeader
+
+    /// The page starts right under the thin bar's torn edge.
+    private var pageTop: CGFloat { thinHeight + TornEdge.depth }
+
+    private var insets: ReaderInsets {
+        let other = ReaderInsets.gapUnderHeader
+        // Under the big header's torn edge and shadow, with the drawing's 10 pt gap.
+        let big = bigHeight + Size.shadowOffset + 10 - pageTop
+        return ReaderInsets(chapterStart: max(other, big), other: other)
+    }
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: arrowSize, weight: .bold))
-                    .frame(minWidth: Spacing.minTouch, minHeight: 48)
-                    .contentShape(Rectangle())
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                if let publication = book.publication {
+                    EPUBReader(
+                        publication: publication,
+                        start: start,
+                        chapterStartFiles: book.chapters.startFiles,
+                        insets: insets,
+                        textSize: model.textSize,
+                        jump: model.jump,
+                        scroll: scroll
+                    ) { place in
+                        model.moved(to: place)
+                    }
+                    .padding(.top, pageTop)
+                } else {
+                    Spacer()
+                }
+
+                if scroll.pageShown {
+                    ReaderBottomRow(model: model, action: onChapters)
+                }
             }
-            .accessibilityLabel("Back")
 
-            Text(title)
-                .textStyle(.label)
-                .lineLimit(2)
-                .accessibilityAddTraits(.isHeader)
+            if let chapter = model.currentChapterInfo {
+                ChapterHeader(
+                    book: model.book,
+                    bookScene: book.scene,
+                    chapter: chapter,
+                    scroll: scroll,
+                    onBack: onBack,
+                    onTextSize: model.changeTextSize,
+                    textSize: model.textSize,
+                    onBigHeight: { bigHeight = $0 },
+                    onThinHeight: { thinHeight = $0 }
+                )
+            }
 
-            Spacer(minLength: 0)
+            // Readium shows its own spinner while the first page loads. The design
+            // says no spinner, so "Opening your book" stays until the page is there.
+            if !scroll.pageShown {
+                OpeningScreen(model: model, onBack: onBack)
+            }
         }
-        .foregroundStyle(Color.onColor)
-        .padding(.leading, 8)
-        .padding(.trailing, 16)
-        .frame(minHeight: Size.thinHeader)
-        .padding(.bottom, TornEdge.depth)
-        .background {
-            TornEdge(side: .bottom)
-                .fill(Color.blueHeader)
-                .compositingGroup()
-                .shadow(color: .paperShadow, radius: 0, x: 0, y: Size.shadowOffset)
-                .ignoresSafeArea(edges: .top)
+    }
+}
+
+/// "Chapter 2 of 15" with the list icon, and the progress bar for the whole book.
+/// Tapping it opens the chapter list. The "Ask" button comes with the AI chat.
+private struct ReaderBottomRow: View {
+    let model: ReaderModel
+    let action: () -> Void
+
+    @ScaledMetric(relativeTo: .callout) private var iconSize: CGFloat = 17
+
+    var body: some View {
+        let chapterText = model.chapterText ?? ""
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: iconSize, weight: .bold))
+                        .foregroundStyle(Color.blueSmall)
+                    Text(chapterText)
+                        .textStyle(.label)
+                        .foregroundStyle(Color.ink)
+                }
+                PaperProgressBar(value: model.bookProgress)
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(chapterText). Open the chapter list")
+        .accessibilityValue(Text(model.bookProgress, format: .percent.precision(.fractionLength(0))))
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .padding(.horizontal, Spacing.screenEdge)
+        .background(Color.page.ignoresSafeArea(edges: .bottom))
     }
 }
 
@@ -125,6 +203,7 @@ private struct OpeningBook: View {
             Text("Opening your book")
                 .textStyle(.label)
                 .foregroundStyle(Color.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 18)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -140,7 +219,9 @@ private struct OpeningBook: View {
         }
         .padding(.top, 14)
         .padding(.horizontal, Spacing.screenEdge)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // minHeight 0: with very large text the bars are cut off at the bottom,
+        // instead of pushing the header off the top.
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .clipped()
     }
 }

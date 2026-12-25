@@ -1,6 +1,7 @@
 import Foundation
 import ReadiumShared
 import ReadiumStreamer
+import Synchronization
 
 /// Opens an EPUB on the phone with Readium. Nothing goes to the internet.
 struct ReadiumBookOpener: BookOpener {
@@ -23,23 +24,63 @@ struct ReadiumBookOpener: BookOpener {
         ))
 
         let asset = try await assetRetriever.retrieve(url: url).get()
-        let publication = try await opener.open(asset: asset, allowUserInteraction: false).get()
+        let found = FoundChapters()
+        let publication = try await opener.open(
+            asset: asset,
+            allowUserInteraction: false,
+            onCreatePublication: BookPages.prepare(found: found)
+        ).get()
         guard publication.conforms(to: .epub), !publication.readingOrder.isEmpty else { throw OpenError.notAnEPUB }
         guard !publication.isRestricted else { throw OpenError.protected }
+        guard let chapters = found.chapters.withLock({ $0 }) else { throw OpenError.notAnEPUB }
 
-        let contents = try await publication.tableOfContents().get()
-        let chapters = BookChapters(
-            readingOrder: publication.readingOrder.map { Self.href($0.url()) },
-            tableOfContents: contents.map { BookChapters.Entry(title: $0.title ?? "", href: Self.href($0.url())) },
-            bookTitle: publication.metadata.title
+        return OpenedBook(
+            chapters: chapters,
+            publication: publication,
+            scene: BookScene(subjects: publication.metadata.subjects.map(\.name))
         )
-        return OpenedBook(chapters: chapters, publication: publication)
     }
 
     /// One way to write an href, so the reading order, the table of contents
     /// and the reader's place can be compared.
-    static func href(_ url: AnyURL) -> String {
+    nonisolated static func href(_ url: AnyURL) -> String {
         url.normalized.string
+    }
+}
+
+/// The chapters `BookPages.prepare` found while Readium built the book.
+private nonisolated final class FoundChapters: Sendable {
+    let chapters = Mutex<BookChapters?>(nil)
+}
+
+/// Changes the book as Readium builds it, before the reader shows a page.
+/// The EPUB file on the phone stays as it is.
+private nonisolated enum BookPages {
+    static func prepare(found: FoundChapters) -> Publication.Builder.Transform {
+        { manifest, container, _ in
+            let chapters = BookChapters(
+                readingOrder: manifest.readingOrder.map { ReadiumBookOpener.href($0.url()) },
+                tableOfContents: manifest.tableOfContents.map {
+                    BookChapters.Entry(title: $0.title ?? "", href: ReadiumBookOpener.href($0.url()))
+                },
+                bookTitle: manifest.metadata.title
+            )
+            found.chapters.withLock { $0 = chapters }
+
+            // The book's own "Contents" page is left out of the pages, so paging
+            // and jumps never land on it. It stays in the book's files.
+            let hidden = chapters.hiddenFiles
+            let isHidden = { (link: Link) in hidden.contains(ReadiumBookOpener.href(link.url())) }
+            manifest.resources += manifest.readingOrder.filter(isHidden)
+            manifest.readingOrder.removeAll(where: isHidden)
+
+            // The book's own heading at the top of each chapter, under our big header.
+            let starts = chapters.startFiles
+            container = container.map { url, resource in
+                guard starts.contains(ReadiumBookOpener.href(url)) else { return resource }
+                return resource.map { BookHeading.hide(in: $0) }
+            }
+        }
     }
 }
 

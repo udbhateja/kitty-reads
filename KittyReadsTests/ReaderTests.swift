@@ -46,14 +46,14 @@ struct BookChaptersTests {
         ("OEBPS/wrap0000.xhtml", 1), // cover
         (Hound.file(0), 1), // title page
         (Hound.file(1), 1), // the letter before the contents
-        (Hound.file(2), 1), // contents
+        (Hound.file(2), nil), // contents: the reader leaves it out
         (Hound.file(3), 1),
         (Hound.file(4), 2),
         (Hound.file(4) + "#pgepubid00004", 2),
         (Hound.file(17), 15),
         (Hound.file(18), 15), // license
     ])
-    func placeIsInTheRightChapter(href: String, chapter: Int) {
+    func placeIsInTheRightChapter(href: String, chapter: Int?) {
         #expect(Hound.chapters.chapter(at: href) == chapter)
     }
 
@@ -103,7 +103,7 @@ struct BookChaptersTests {
             bookTitle: "The Adventures of Sherlock Holmes"
         )
         #expect(chapters.chapters.map(\.title) == ["I. A SCANDAL IN BOHEMIA", "II. THE RED-HEADED LEAGUE"])
-        #expect(chapters.chapter(at: "h-0.xhtml") == 1)
+        #expect(chapters.chapter(at: "h-0.xhtml") == nil) // left out, it has the contents
         #expect(chapters.chapter(at: "h-2.xhtml") == 2)
     }
 
