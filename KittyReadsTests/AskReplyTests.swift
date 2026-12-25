@@ -40,6 +40,16 @@ struct AskReplyTests {
         }
     }
 
+    @Test func voiceIsAtMostTheServersLimit() {
+        let fits = String(repeating: "a", count: 999) + "."
+        #expect(throws: Never.self) {
+            try Self.reply(voiceText: fits).check(readerChapter: 1, language: .english)
+        }
+        #expect(throws: ReplyCheckError(reason: "voiceText is too long")) {
+            try Self.reply(voiceText: "a" + fits).check(readerChapter: 1, language: .english)
+        }
+    }
+
     @Test func voiceMustUseTheLanguagesLetters() {
         #expect(throws: ReplyCheckError(reason: "voiceText is not in hi-IN letters")) {
             try Self.reply(answer: "Yeh Mortimer the.", voiceText: "Yeh Mortimer the.").check(readerChapter: 1, language: .hindi)

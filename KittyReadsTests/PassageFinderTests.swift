@@ -92,7 +92,23 @@ struct PassageFinderTests {
         let passages = finder.best(for: "moor hound night", reachedChapter: 2, limit: 10)
         #expect(!passages.isEmpty)
         #expect(passages.count <= 10)
-        #expect(passages.allSatisfy { $0.text.count <= PassageFinder.maxLength })
+        #expect(passages.allSatisfy { $0.text.utf16Length <= PassageFinder.maxLength })
+    }
+
+    /// The server counts UTF-16 code units. "क्षि" looks like one letter but is four of them.
+    @Test func hindiPassagesStayInsideTheServerLimitToo() {
+        let paragraph = String(repeating: "क्षि मोर ", count: 600) // 5,400 UTF-16 units, no sentence end
+        let finder = PassageFinder(chapters: [ChapterText(chapter: 1, text: [paragraph, paragraph].joined(separator: "\n\n"))])
+
+        let passages = finder.best(for: "मोर", reachedChapter: 1, limit: 10)
+        #expect(!passages.isEmpty)
+        #expect(passages.allSatisfy { $0.text.utf16Length <= ServerLimits.passage })
+    }
+
+    @Test func neverMoreThanTheServerTakes() {
+        let book = (1...30).map { "Paragraph \($0) about the moor. " + String(repeating: "The fire was low. ", count: 50) }
+        let finder = PassageFinder(chapters: [ChapterText(chapter: 1, text: book.joined(separator: "\n\n\n\n"))])
+        #expect(finder.best(for: "moor", reachedChapter: 1, limit: 50).count <= ServerLimits.passages)
     }
 
     @Test func neighboursBecomeOnePassage() {

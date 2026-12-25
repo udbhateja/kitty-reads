@@ -113,6 +113,48 @@ struct AnswerServiceTests {
         #expect(try sentAsk(sent).history.map(\.text) == (3...8).map { "Message \($0)." })
     }
 
+    /// The server counts UTF-16 code units, like JavaScript. "क्षि" looks like one letter but is four of them.
+    @Test func everythingSentFitsTheServersLimits() async throws {
+        let fake = try await backend()
+        let long = String(repeating: "क्षि ", count: 800) // 4,000 UTF-16 units
+        let book = BookIndex(BookText(
+            title: String(repeating: "A very long title ", count: 30),
+            author: String(repeating: "Author ", count: 40),
+            language: "English",
+            chapters: [ChapterText(chapter: 1, text: "Mira carried a brass lantern.")]
+        ))
+        let question = ReaderQuestion(
+            text: long,
+            reachedChapter: 1,
+            selectedLine: BookPassage(chapter: 1, text: long + long),
+            history: [ChatTurn(from: .reader, text: long), ChatTurn(from: .member, text: "   ")]
+        )
+        _ = try await ServerAnswerService(server: fake).answer(question, in: book)
+
+        let sent = await fake.sentBodies
+        let translate = try JSONDecoder().decode(SentTranslate.self, from: try #require(sent.first).body)
+        let ask = try sentAsk(sent)
+        for question in [translate.question, ask.question] {
+            #expect(question.utf16Length <= ServerLimits.question)
+            #expect(long.hasPrefix(question)) // Cut between letters, never inside one.
+        }
+        #expect(translate.bookTitle.utf16Length <= ServerLimits.bookTitle)
+        #expect(ask.bookTitle.utf16Length <= ServerLimits.bookTitle)
+        #expect((ask.author?.utf16Length ?? 0) <= ServerLimits.author)
+        #expect(try #require(ask.selectedLine).text.utf16Length <= ServerLimits.passage)
+        // The blank message is left out; the long one is cut.
+        #expect(ask.history.count == 1)
+        #expect(ask.history.allSatisfy { $0.text.utf16Length <= ServerLimits.historyText })
+        #expect(translate.history.count == 1)
+    }
+
+    @Test func cuttingNeverSplitsALetter() {
+        #expect("क्षि".utf16Length == 4)
+        #expect("मोमो".prefix(utf16: 3) == "मो") // म and its vowel sign ो stay together
+        #expect("abc".prefix(utf16: 10) == "abc")
+        #expect("ab👍🏽".prefix(utf16: 5) == "ab")
+    }
+
     // MARK: Bad replies
 
     @Test func badJSONAfterTheServersRetryIsAClearError() async throws {

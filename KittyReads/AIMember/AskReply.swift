@@ -38,15 +38,15 @@ nonisolated struct AskReply: CheckedReply, Equatable {
     /// Two questions, or none when the server dropped bad ones. Then hide them.
     let suggestions: [String]
 
-    /// Bulbul reads at most 2,500 characters. Counted like the server does.
-    static let voiceLimit = 2500
+    /// The longest reply the voice reads, counted like the server does (UTF-16).
+    static let voiceLimit = ServerLimits.voiceText
 
     func check() throws {
         if answer.isBlank { throw ReplyCheckError(reason: "answer is empty") }
         if !answer.isEnglishLetters { throw ReplyCheckError(reason: "answer must use English letters") }
 
         if voiceText.isBlank { throw ReplyCheckError(reason: "voiceText is empty") }
-        if voiceText.utf16.count > Self.voiceLimit { throw ReplyCheckError(reason: "voiceText is too long") }
+        if voiceText.utf16Length > Self.voiceLimit { throw ReplyCheckError(reason: "voiceText is too long") }
 
         switch (kind, quote) {
         case (.answer, nil):
@@ -79,8 +79,4 @@ nonisolated struct AskReply: CheckedReply, Equatable {
             throw ReplyCheckError(reason: "voiceText is not in \(language.rawValue) letters")
         }
     }
-}
-
-private nonisolated extension String {
-    var isBlank: Bool { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }

@@ -12,8 +12,9 @@ nonisolated struct BookIndex: Sendable {
     let passages: PassageFinder
 
     init(_ book: BookText) {
-        title = book.title
-        author = book.author
+        // Cut to what the server takes, so a long title doesn't turn every question away.
+        title = book.title.prefix(utf16: ServerLimits.bookTitle)
+        author = book.author.map { $0.prefix(utf16: ServerLimits.author) }
         language = book.language
         passages = PassageFinder(chapters: book.chapters)
     }
@@ -38,14 +39,15 @@ nonisolated struct ChatTurn: Encodable, Equatable, Sendable {
 
 /// A question for the AI member, and how far the reader is.
 nonisolated struct ReaderQuestion: Equatable, Sendable {
-    /// What the reader typed or said, in any of the 11 languages. Up to 1,000 characters.
+    /// What the reader typed or said, in any of the 11 languages.
+    /// Cut to `ServerLimits.question` before it is sent; the chat screen should stop typing there.
     let text: String
     /// `ChapterProgress.reached`. Nothing after this chapter is ever sent.
     let reachedChapter: Int
     /// The line the reader selected in the book, with its chapter.
     /// Left out if it is after `reachedChapter`.
     var selectedLine: BookPassage?
-    /// Earlier messages in this chat, oldest first. Only the last 6 are sent.
+    /// Earlier messages in this chat, oldest first. Only the last `ServerLimits.historyTurns` are sent.
     var history: [ChatTurn] = []
     /// The language hear-question found, when the reader talked instead of typing.
     var spokenLanguage: AILanguage?
@@ -83,21 +85,19 @@ protocol AnswerService: Sendable {
 nonisolated struct ServerAnswerService: AnswerService {
     let server: any EdgeFunctionService
 
-    /// The server takes up to 6 earlier messages, each up to 2,000 characters.
-    static let historyLimit = 6
-    static let historyTextLimit = 2000
-    /// The server takes a selected line of up to 2,500 characters.
-    static let selectedLineLimit = 2500
-
     func answer(_ question: ReaderQuestion, in book: BookIndex) async throws -> MemberAnswer {
+        // Everything is cut to the server's limits first. Text over a limit would be turned
+        // away with a 400, after translate-question had already used one of the day's AI questions.
         let reached = max(1, question.reachedChapter)
-        let history = question.history.suffix(Self.historyLimit).map {
-            ChatTurn(from: $0.from, text: String($0.text.prefix(Self.historyTextLimit)))
-        }
+        let text = question.text.prefix(utf16: ServerLimits.question)
+        let history = question.history
+            .filter { !$0.text.isBlank } // The server turns away an empty message.
+            .suffix(ServerLimits.historyTurns)
+            .map { ChatTurn(from: $0.from, text: $0.text.prefix(utf16: ServerLimits.historyText)) }
         // The spoiler rule: a line from a later chapter is never sent.
         let selectedLine = question.selectedLine.flatMap { line in
-            (1...reached).contains(line.chapter)
-                ? BookPassage(chapter: line.chapter, text: String(line.text.prefix(Self.selectedLineLimit)))
+            (1...reached).contains(line.chapter) && !line.text.isBlank
+                ? BookPassage(chapter: line.chapter, text: line.text.prefix(utf16: ServerLimits.passage))
                 : nil
         }
 
@@ -106,7 +106,7 @@ nonisolated struct ServerAnswerService: AnswerService {
             body: TranslateRequest(
                 bookTitle: book.title,
                 bookLanguage: book.language,
-                question: question.text,
+                question: text,
                 spokenLanguage: question.spokenLanguage,
                 history: history
             ),
@@ -115,7 +115,7 @@ nonisolated struct ServerAnswerService: AnswerService {
 
         // The spoiler rule, in code, before the request: passages only from chapters 1...reached.
         // PassageFinder already drops later chapters; this keeps the rule next to the request too.
-        let query = [translated.searchText, question.text, selectedLine?.text].compactMap(\.self).joined(separator: " ")
+        let query = [translated.searchText, text, selectedLine?.text].compactMap(\.self).joined(separator: " ")
         let passages = book.passages.best(for: query, reachedChapter: reached).filter { $0.chapter <= reached }
 
         let reply = try await server.call(
@@ -125,7 +125,7 @@ nonisolated struct ServerAnswerService: AnswerService {
                 author: book.author,
                 chapter: reached,
                 language: translated.language,
-                question: question.text,
+                question: text,
                 selectedLine: selectedLine,
                 passages: passages,
                 history: history
@@ -170,7 +170,7 @@ nonisolated struct TranslatedQuestion: CheckedReply, Equatable {
     let searchText: String
 
     func check() throws {
-        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if searchText.isBlank {
             throw ReplyCheckError(reason: "searchText is empty")
         }
     }

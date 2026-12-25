@@ -16,11 +16,13 @@ nonisolated struct BookPassage: Equatable, Encodable, Sendable {
 ///
 /// Build it once per book, off the main actor: splitting a whole book takes a moment.
 nonisolated struct PassageFinder: Sendable {
+    // Lengths here are counted like the server counts them: UTF-16 code units (see `ServerLimits`).
+
     /// Passages grow paragraph by paragraph until they are at least this long.
     static let targetLength = 700
-    /// The server takes passages of up to 2,500 characters.
-    static let maxLength = 2500
-    /// The server takes up to 10 passages. Fewer keeps the request small.
+    /// The longest passage the server takes.
+    static let maxLength = ServerLimits.passage
+    /// The server takes up to `ServerLimits.passages`. Fewer keeps the request small.
     static let defaultLimit = 6
 
     private struct Piece: Sendable {
@@ -43,7 +45,7 @@ nonisolated struct PassageFinder: Sendable {
             var lastSentence = ""
             for body in Self.passages(in: text) {
                 // Keep every passage under the server's limit, lead included.
-                let lead = lastSentence.count + 1 + body.count <= Self.maxLength ? lastSentence : ""
+                let lead = lastSentence.utf16Length + 1 + body.utf16Length <= Self.maxLength ? lastSentence : ""
                 let words = Self.words(in: lead.isEmpty ? body : lead + " " + body)
                 pieces.append(Piece(
                     chapter: chapter,
@@ -67,12 +69,14 @@ nonisolated struct PassageFinder: Sendable {
     ///   - query: the `searchText` from translate-question, plus the reader's own question.
     ///   - reachedChapter: the highest chapter the reader has opened. Skipping ahead
     ///     unlocks every chapter before it (SPEC.md, Decisions).
-    /// - Returns: up to `limit` passages. Passages next to each other are joined into one.
+    /// - Returns: up to `limit` passages, and never more than the server takes.
+    ///   Passages next to each other are joined into one.
     ///   Empty when nothing matches; the server then says the book doesn't tell.
     func best(for query: String, reachedChapter: Int, limit: Int = defaultLimit) -> [BookPassage] {
         // The spoiler rule: drop later chapters first, so they can't even be scored.
         let allowed = pieces.indices.filter { pieces[$0].chapter <= reachedChapter }
         let queryWords = Set(Self.words(in: query))
+        let limit = min(limit, ServerLimits.passages)
         guard !allowed.isEmpty, !queryWords.isEmpty, limit > 0 else { return [] }
 
         let ranked = Self.bm25(queryWords, over: allowed.map { pieces[$0] })
@@ -123,7 +127,7 @@ nonisolated struct PassageFinder: Sendable {
             let piece = pieces[index]
             if let previous, previous == index - 1, let last = result.last,
                last.chapter == piece.chapter,
-               last.text.count + 1 + piece.body.count <= Self.maxLength {
+               last.text.utf16Length + 1 + piece.body.utf16Length <= Self.maxLength {
                 result[result.count - 1] = BookPassage(chapter: piece.chapter, text: last.text + " " + piece.body)
             } else {
                 result.append(BookPassage(chapter: piece.chapter, text: piece.text))
@@ -142,23 +146,23 @@ nonisolated struct PassageFinder: Sendable {
         var open = ""
 
         func add(_ part: String) {
-            if !open.isEmpty, open.count + 1 + part.count > maxLength {
+            if !open.isEmpty, open.utf16Length + 1 + part.utf16Length > maxLength {
                 result.append(open)
                 open = ""
             }
             open = open.isEmpty ? part : open + " " + part
-            if open.count >= targetLength {
+            if open.utf16Length >= targetLength {
                 result.append(open)
                 open = ""
             }
         }
 
         for paragraph in paragraphs(in: chapter) {
-            if paragraph.count <= maxLength {
+            if paragraph.utf16Length <= maxLength {
                 add(paragraph)
             } else {
                 for sentence in sentences(in: paragraph) {
-                    add(String(sentence.prefix(maxLength)))
+                    add(sentence.prefix(utf16: maxLength))
                 }
             }
         }
