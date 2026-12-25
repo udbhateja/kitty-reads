@@ -20,12 +20,15 @@ final class FindBookModel {
     /// The words in the search field.
     var query = ""
     private(set) var phase: Phase = .start
+    /// Download states for the result rows.
+    let downloads: BookDownloads
 
     private let bookSearch: any BookSearch
     private var searchTask: Task<Void, Never>?
 
-    init(bookSearch: any BookSearch) {
+    init(bookSearch: any BookSearch, downloads: BookDownloads) {
         self.bookSearch = bookSearch
+        self.downloads = downloads
     }
 
     var isSearching: Bool { phase == .searching }
@@ -64,6 +67,9 @@ final class FindBookModel {
         }
         // The user cleared the field while we waited: keep the start screen.
         guard !Task.isCancelled else { return }
+        if case .results(let books) = next {
+            downloads.check(books)
+        }
         phase = next
     }
 

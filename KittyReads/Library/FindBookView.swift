@@ -68,9 +68,11 @@ private struct FindBookContent: View {
         case .results(let books):
             LazyVStack(alignment: .leading, spacing: Spacing.betweenRows) {
                 sectionLabel("Free books from Project Gutenberg")
-                ForEach(books) { BookResultRow(book: $0) }
+                    .padding(.horizontal, Spacing.screenEdge)
+                ForEach(books) { book in
+                    BookResultItem(book: book, downloads: model.downloads)
+                }
             }
-            .padding(.horizontal, Spacing.screenEdge)
 
         case .noResults(let asked):
             VStack(alignment: .leading, spacing: 14) {
@@ -104,19 +106,86 @@ private struct FindBookContent: View {
     }
 }
 
+/// A result row, and under it the note strip if its download failed.
+/// The strip starts at the left edge, so the row gets its own side padding.
+private struct BookResultItem: View {
+    let book: GutenbergBook
+    let downloads: BookDownloads
+
+    var body: some View {
+        let state = downloads.state(of: book)
+        VStack(alignment: .leading, spacing: 12) {
+            BookResultRow(
+                book: book,
+                state: state,
+                onDownload: { downloads.start(book) },
+                onRead: {}
+            )
+            .padding(.horizontal, Spacing.screenEdge)
+
+            if state == .failed {
+                NoteStrip(
+                    icon: "exclamationmark.triangle.fill",
+                    text: "That didn't download.",
+                    buttonTitle: "Try again"
+                ) {
+                    downloads.start(book)
+                }
+            }
+        }
+    }
+}
+
 #Preview("Results") {
-    let model = FindBookModel(bookSearch: FakeBookSearch())
+    let model = FindBookModel(
+        bookSearch: FakeBookSearch(),
+        downloads: BookDownloads(downloader: FakeBookDownloader(onPhone: [244]))
+    )
     model.query = "doyle"
     return NavigationStack { FindBookView(model: model) }
         .task { await model.search(for: "doyle") }
 }
 
+#Preview("Downloading") {
+    let model = FindBookModel(
+        bookSearch: FakeBookSearch(),
+        downloads: BookDownloads(downloader: FakeBookDownloader(steps: [0.45], delay: .seconds(3600)))
+    )
+    model.query = "doyle"
+    return NavigationStack { FindBookView(model: model) }
+        .task {
+            await model.search(for: "doyle")
+            model.downloads.start(FakeBookSearch.sample[0])
+        }
+}
+
+#Preview("Download failed") {
+    let model = FindBookModel(
+        bookSearch: FakeBookSearch(),
+        downloads: BookDownloads(downloader: FakeBookDownloader(error: .downloadFailed))
+    )
+    model.query = "doyle"
+    return NavigationStack { FindBookView(model: model) }
+        .task {
+            await model.search(for: "doyle")
+            await model.downloads.download(FakeBookSearch.sample[1])
+        }
+}
+
 #Preview("Start") {
-    NavigationStack { FindBookView(model: FindBookModel(bookSearch: FakeBookSearch())) }
+    NavigationStack {
+        FindBookView(model: FindBookModel(
+            bookSearch: FakeBookSearch(),
+            downloads: BookDownloads(downloader: FakeBookDownloader())
+        ))
+    }
 }
 
 #Preview("Offline") {
-    let model = FindBookModel(bookSearch: FakeBookSearch(result: .failure(.noInternet)))
+    let model = FindBookModel(
+        bookSearch: FakeBookSearch(result: .failure(.noInternet)),
+        downloads: BookDownloads(downloader: FakeBookDownloader())
+    )
     model.query = "doyle"
     return NavigationStack { FindBookView(model: model) }
         .task { await model.search(for: "doyle") }

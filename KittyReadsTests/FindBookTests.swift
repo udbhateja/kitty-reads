@@ -57,15 +57,20 @@ struct OPDSSearchParserTests {
 }
 
 @MainActor
+private func makeModel(_ search: FakeBookSearch = FakeBookSearch()) -> FindBookModel {
+    FindBookModel(bookSearch: search, downloads: BookDownloads(downloader: FakeBookDownloader()))
+}
+
+@MainActor
 struct FindBookModelTests {
     @Test func startsEmpty() {
-        let model = FindBookModel(bookSearch: FakeBookSearch())
+        let model = makeModel()
         #expect(model.phase == .start)
         #expect(!model.hasWords)
     }
 
     @Test func onlySpacesIsEmpty() {
-        let model = FindBookModel(bookSearch: FakeBookSearch())
+        let model = makeModel()
         model.query = "   "
         #expect(!model.hasWords)
         model.submit()
@@ -73,31 +78,31 @@ struct FindBookModelTests {
     }
 
     @Test func showsResults() async {
-        let model = FindBookModel(bookSearch: FakeBookSearch())
+        let model = makeModel()
         await model.search(for: "doyle")
         #expect(model.phase == .results(FakeBookSearch.sample))
     }
 
     @Test func showsNoResultsWithTheWords() async {
-        let model = FindBookModel(bookSearch: FakeBookSearch(result: .success([])))
+        let model = makeModel(FakeBookSearch(result: .success([])))
         await model.search(for: "zzqx")
         #expect(model.phase == .noResults(asked: "zzqx"))
     }
 
     @Test func showsOffline() async {
-        let model = FindBookModel(bookSearch: FakeBookSearch(result: .failure(.noInternet)))
+        let model = makeModel(FakeBookSearch(result: .failure(.noInternet)))
         await model.search(for: "doyle")
         #expect(model.phase == .offline)
     }
 
     @Test func showsFailed() async {
-        let model = FindBookModel(bookSearch: FakeBookSearch(result: .failure(.server(status: 503))))
+        let model = makeModel(FakeBookSearch(result: .failure(.server(status: 503))))
         await model.search(for: "doyle")
         #expect(model.phase == .failed)
     }
 
     @Test func submitShowsSearchingAtOnce() {
-        let model = FindBookModel(bookSearch: FakeBookSearch(delay: .seconds(5)))
+        let model = makeModel(FakeBookSearch(delay: .seconds(5)))
         model.query = " doyle "
         model.submit()
         #expect(model.isSearching)
@@ -105,7 +110,7 @@ struct FindBookModelTests {
     }
 
     @Test func clearStopsTheSearch() async throws {
-        let model = FindBookModel(bookSearch: FakeBookSearch(delay: .milliseconds(200)))
+        let model = makeModel(FakeBookSearch(delay: .milliseconds(200)))
         model.query = "doyle"
         model.submit()
         model.clear()
