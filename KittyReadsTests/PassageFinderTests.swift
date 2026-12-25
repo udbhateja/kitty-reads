@@ -1,0 +1,132 @@
+import Foundation
+import Testing
+@testable import KittyReads
+
+/// Ticket 4.3: passages come only from chapters the reader has reached.
+struct PassageFinderTests {
+    /// One word only each chapter uses: "amber" in Chapter 1, "basalt" in Chapter 2, and so on.
+    private static let secret = ["", "amber", "basalt", "cobalt", "dahlia", "ember"]
+
+    /// A made-up book of 5 chapters. Every chapter talks about the same "stick",
+    /// and has its own secret word. Later chapters mention the stick more often,
+    /// so they would score best.
+    private static let book: [ChapterText] = (1...5).map { chapter in
+        let paragraphs = (1...6).map { paragraph in
+            let sticks = Array(repeating: "The stick lay on the table.", count: chapter).joined(separator: " ")
+            return "Paragraph \(paragraph) of chapter \(chapter). \(sticks) Only this chapter says \(secret[chapter]). "
+                + String(repeating: "The room was quiet and the fire was low. ", count: 8)
+        }
+        return ChapterText(chapter: chapter, text: paragraphs.joined(separator: "\n\n"))
+    }
+
+    private static let finder = PassageFinder(chapters: book)
+
+    private static let queries = [
+        "Who left the stick?",
+        "stick table amber basalt cobalt dahlia ember",
+        "ember",
+        "What happens at the end?",
+        "room fire quiet",
+    ]
+
+    // MARK: The spoiler rule
+
+    @Test(arguments: 1...5)
+    func laterChaptersAreNeverReturned(reached: Int) {
+        for query in Self.queries {
+            let passages = Self.finder.best(for: query, reachedChapter: reached, limit: 10)
+            for passage in passages {
+                #expect(passage.chapter <= reached, "Chapter \(passage.chapter) came back for reached \(reached)")
+                for later in (reached + 1)..<Self.secret.count {
+                    #expect(!passage.text.contains(Self.secret[later]), "Text of Chapter \(later) came back for reached \(reached)")
+                    #expect(!passage.text.contains("of chapter \(later)."))
+                }
+            }
+        }
+    }
+
+    @Test func questionOnlyALaterChapterAnswersFindsNothing() {
+        #expect(Self.finder.best(for: "dahlia", reachedChapter: 3).isEmpty)
+    }
+
+    @Test func laterChaptersDontChangeTheResult() {
+        // Word rarity is counted over reached chapters only, so the book after them changes nothing.
+        let firstTwo = PassageFinder(chapters: Array(Self.book.prefix(2)))
+        for query in Self.queries {
+            #expect(Self.finder.best(for: query, reachedChapter: 2) == firstTwo.best(for: query, reachedChapter: 2))
+        }
+    }
+
+    @Test func reachedChapterZeroOrLessFindsNothing() {
+        #expect(Self.finder.best(for: "stick", reachedChapter: 0).isEmpty)
+    }
+
+    // MARK: Finding
+
+    @Test func bestPassagesComeInBookOrder() {
+        let passages = Self.finder.best(for: "stick", reachedChapter: 5)
+        #expect(!passages.isEmpty)
+        #expect(passages.map(\.chapter) == passages.map(\.chapter).sorted())
+    }
+
+    @Test func findsTheChapterThatHasTheWord() {
+        let passages = Self.finder.best(for: "Where does basalt appear?", reachedChapter: 5)
+        #expect(passages.map(\.chapter) == Array(repeating: 2, count: passages.count))
+        #expect(passages.allSatisfy { $0.text.contains("basalt") })
+    }
+
+    @Test func emptyOrCommonQuestionFindsNothing() {
+        #expect(Self.finder.best(for: "", reachedChapter: 5).isEmpty)
+        #expect(Self.finder.best(for: "who what the of", reachedChapter: 5).isEmpty)
+    }
+
+    @Test func passagesStayInsideTheServerLimits() {
+        // One giant paragraph with no blank lines, and many short ones.
+        let giant = String(repeating: "The hound howled on the moor at night. ", count: 400)
+        let short = (1...200).map { "Line \($0) about the moor." }.joined(separator: "\n\n")
+        let finder = PassageFinder(chapters: [
+            ChapterText(chapter: 1, text: giant),
+            ChapterText(chapter: 2, text: short),
+        ])
+
+        let passages = finder.best(for: "moor hound night", reachedChapter: 2, limit: 10)
+        #expect(!passages.isEmpty)
+        #expect(passages.count <= 10)
+        #expect(passages.allSatisfy { $0.text.utf16Length <= PassageFinder.maxLength })
+    }
+
+    /// The server counts UTF-16 code units. "क्षि" looks like one letter but is four of them.
+    @Test func hindiPassagesStayInsideTheServerLimitToo() {
+        let paragraph = String(repeating: "क्षि मोर ", count: 600) // 5,400 UTF-16 units, no sentence end
+        let finder = PassageFinder(chapters: [ChapterText(chapter: 1, text: [paragraph, paragraph].joined(separator: "\n\n"))])
+
+        let passages = finder.best(for: "मोर", reachedChapter: 1, limit: 10)
+        #expect(!passages.isEmpty)
+        #expect(passages.allSatisfy { $0.text.utf16Length <= ServerLimits.passage })
+    }
+
+    @Test func neverMoreThanTheServerTakes() {
+        let book = (1...30).map { "Paragraph \($0) about the moor. " + String(repeating: "The fire was low. ", count: 50) }
+        let finder = PassageFinder(chapters: [ChapterText(chapter: 1, text: book.joined(separator: "\n\n\n\n"))])
+        #expect(finder.best(for: "moor", reachedChapter: 1, limit: 50).count <= ServerLimits.passages)
+    }
+
+    @Test func neighboursBecomeOnePassage() {
+        let finder = PassageFinder(chapters: [ChapterText(chapter: 1, text: [
+            String(repeating: "Holmes looked at the stick. ", count: 30),
+            String(repeating: "Watson looked at the stick too. ", count: 30) + "Then it rained.",
+            String(repeating: "Nothing else happened that day. ", count: 30),
+        ].joined(separator: "\n\n"))])
+        #expect(finder.count == 3)
+
+        let passages = finder.best(for: "stick", reachedChapter: 1)
+        #expect(passages.count == 1)
+        #expect(passages.first?.text.contains("Holmes") == true)
+        #expect(passages.first?.text.contains("Watson") == true)
+    }
+
+    @Test func plainWordsMatchTheBooksForms() {
+        #expect(PassageFinder.words(in: "Mortimer’s sticks") == PassageFinder.words(in: "mortimer stick"))
+        #expect(PassageFinder.words(in: "Who is the Baskerville?") == ["baskerville"])
+    }
+}

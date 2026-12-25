@@ -1,0 +1,227 @@
+import Foundation
+import NaturalLanguage
+
+/// A short piece of the book with its chapter number.
+/// Encodes as `{ chapter, text }`, the shape the `ask` Edge Function takes.
+nonisolated struct BookPassage: Equatable, Encodable, Sendable {
+    let chapter: Int
+    let text: String
+}
+
+/// Splits a book into short passages and finds the best ones for a question.
+///
+/// The spoiler rule lives here (SPEC.md, "How the AI member works"):
+/// a passage from a chapter after `reachedChapter` never comes out,
+/// even when it matches best. Later chapters are dropped before scoring.
+///
+/// Build it once per book, off the main actor: splitting a whole book takes a moment.
+nonisolated struct PassageFinder: Sendable {
+    // Lengths here are counted like the server counts them: UTF-16 code units (see `ServerLimits`).
+
+    /// Passages grow paragraph by paragraph until they are at least this long.
+    static let targetLength = 700
+    /// The longest passage the server takes.
+    static let maxLength = ServerLimits.passage
+    /// The server takes up to `ServerLimits.passages`. Fewer keeps the request small.
+    static let defaultLimit = 6
+
+    private struct Piece: Sendable {
+        let chapter: Int
+        /// The last sentence of the passage before it, for context. Empty at a chapter start.
+        let lead: String
+        let body: String
+        let wordCounts: [String: Int]
+        let length: Int
+
+        var text: String { lead.isEmpty ? body : lead + " " + body }
+    }
+
+    private let pieces: [Piece]
+
+    /// - Parameter chapters: chapter numbers (1, 2, 3...) and their plain text, in book order.
+    init(chapters: [ChapterText]) {
+        var pieces: [Piece] = []
+        for (chapter, text) in chapters.map({ ($0.chapter, $0.text) }) {
+            var lastSentence = ""
+            for body in Self.passages(in: text) {
+                // Keep every passage under the server's limit, lead included.
+                let lead = lastSentence.utf16Length + 1 + body.utf16Length <= Self.maxLength ? lastSentence : ""
+                let words = Self.words(in: lead.isEmpty ? body : lead + " " + body)
+                pieces.append(Piece(
+                    chapter: chapter,
+                    lead: lead,
+                    body: body,
+                    wordCounts: words.reduce(into: [:]) { $0[$1, default: 0] += 1 },
+                    length: words.count
+                ))
+                lastSentence = Self.sentences(in: body).last ?? ""
+            }
+        }
+        self.pieces = pieces
+    }
+
+    /// How many passages the book has. For tests and logs.
+    var count: Int { pieces.count }
+
+    /// The best passages for a question, in book order, only from chapters 1...`reachedChapter`.
+    ///
+    /// - Parameters:
+    ///   - query: the `searchText` from translate-question, plus the reader's own question.
+    ///   - reachedChapter: the highest chapter the reader has opened. Skipping ahead
+    ///     unlocks every chapter before it (SPEC.md, Decisions).
+    /// - Returns: up to `limit` passages, and never more than the server takes.
+    ///   Passages next to each other are joined into one.
+    ///   Empty when nothing matches; the server then says the book doesn't tell.
+    func best(for query: String, reachedChapter: Int, limit: Int = defaultLimit) -> [BookPassage] {
+        // The spoiler rule: drop later chapters first, so they can't even be scored.
+        let allowed = pieces.indices.filter { pieces[$0].chapter <= reachedChapter }
+        let queryWords = Set(Self.words(in: query))
+        let limit = min(limit, ServerLimits.passages)
+        guard !allowed.isEmpty, !queryWords.isEmpty, limit > 0 else { return [] }
+
+        let ranked = Self.bm25(queryWords, over: allowed.map { pieces[$0] })
+        let chosen = zip(allowed, ranked)
+            .filter { $0.1 > 0 }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
+            .prefix(limit)
+            .map(\.0)
+            .sorted()
+
+        return joinNeighbours(chosen)
+    }
+
+    // MARK: - Scoring
+
+    /// Okapi BM25. Word rarity is counted only over the allowed passages,
+    /// so later chapters don't change the result at all.
+    private static func bm25(_ query: Set<String>, over pieces: [Piece]) -> [Double] {
+        let k1 = 1.2
+        let b = 0.75
+        let total = Double(pieces.count)
+        let averageLength = max(1, Double(pieces.reduce(0) { $0 + $1.length }) / total)
+
+        var rarity: [String: Double] = [:]
+        for word in query {
+            let found = Double(pieces.count(where: { $0.wordCounts[word] != nil }))
+            rarity[word] = log(1 + (total - found + 0.5) / (found + 0.5))
+        }
+
+        return pieces.map { piece in
+            let lengthFactor = k1 * (1 - b + b * Double(piece.length) / averageLength)
+            return query.reduce(0.0) { score, word in
+                guard let count = piece.wordCounts[word], let weight = rarity[word] else { return score }
+                let tf = Double(count)
+                return score + weight * tf * (k1 + 1) / (tf + lengthFactor)
+            }
+        }
+    }
+
+    // MARK: - Joining
+
+    /// Neighbours from the same chapter become one passage, without the repeated sentence,
+    /// as long as the result stays under the server's limit.
+    private func joinNeighbours(_ indices: [Int]) -> [BookPassage] {
+        var result: [BookPassage] = []
+        var previous: Int?
+        for index in indices {
+            let piece = pieces[index]
+            if let previous, previous == index - 1, let last = result.last,
+               last.chapter == piece.chapter,
+               last.text.utf16Length + 1 + piece.body.utf16Length <= Self.maxLength {
+                result[result.count - 1] = BookPassage(chapter: piece.chapter, text: last.text + " " + piece.body)
+            } else {
+                result.append(BookPassage(chapter: piece.chapter, text: piece.text))
+            }
+            previous = index
+        }
+        return result
+    }
+
+    // MARK: - Splitting
+
+    /// Paragraphs, joined until each passage reaches `targetLength`.
+    /// A paragraph longer than `maxLength` is cut at sentence ends.
+    private static func passages(in chapter: String) -> [String] {
+        var result: [String] = []
+        var open = ""
+
+        func add(_ part: String) {
+            if !open.isEmpty, open.utf16Length + 1 + part.utf16Length > maxLength {
+                result.append(open)
+                open = ""
+            }
+            open = open.isEmpty ? part : open + " " + part
+            if open.utf16Length >= targetLength {
+                result.append(open)
+                open = ""
+            }
+        }
+
+        for paragraph in paragraphs(in: chapter) {
+            if paragraph.utf16Length <= maxLength {
+                add(paragraph)
+            } else {
+                for sentence in sentences(in: paragraph) {
+                    add(sentence.prefix(utf16: maxLength))
+                }
+            }
+        }
+        if !open.isEmpty { result.append(open) }
+        return result
+    }
+
+    /// Blank lines split paragraphs. Line breaks inside one become spaces,
+    /// because plain-text books wrap lines at about 70 characters.
+    private static func paragraphs(in text: String) -> [String] {
+        text.replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n\n")
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func sentences(in text: String) -> [String] {
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        return tokenizer.tokens(for: text.startIndex..<text.endIndex)
+            .map { text[$0].trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    // MARK: - Words
+
+    /// Lowercase word stems, without common words.
+    /// "Mortimer’s sticks" and "mortimer stick" give the same words.
+    static func words(in text: String) -> [String] {
+        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = folded
+        return tokenizer.tokens(for: folded.startIndex..<folded.endIndex).compactMap { range in
+            let word = stem(String(folded[range]))
+            return word.count < 2 || stopWords.contains(word) ? nil : word
+        }
+    }
+
+    /// A light English stem: enough to match plurals and "’s".
+    private static func stem(_ word: String) -> String {
+        var word = word
+        for ending in ["’s", "'s", "’", "'"] where word.hasSuffix(ending) {
+            word.removeLast(ending.count)
+        }
+        guard word.count > 4 else { return word }
+        if word.hasSuffix("ies") { return String(word.dropLast(3)) + "y" }
+        if word.hasSuffix("sses") { return String(word.dropLast(2)) }
+        if word.hasSuffix("s"), !word.hasSuffix("ss"), !word.hasSuffix("us"), !word.hasSuffix("is") {
+            return String(word.dropLast())
+        }
+        return word
+    }
+
+    private static let stopWords: Set<String> = [
+        "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could", "did", "do",
+        "does", "for", "from", "had", "has", "have", "he", "her", "him", "his", "how", "i", "if", "in",
+        "into", "is", "it", "its", "me", "my", "no", "not", "of", "on", "or", "our", "she", "so",
+        "that", "the", "their", "them", "then", "there", "they", "this", "to", "upon", "us", "was",
+        "we", "were", "what", "when", "where", "which", "who", "whom", "whose", "why", "will", "with",
+        "would", "you", "your",
+    ]
+}
