@@ -6,7 +6,12 @@ struct ReaderView: View {
     @State private var model: ReaderModel
     @State private var scroll = ReaderScroll()
     @State private var showsChapters = false
+    /// Made when the reader first taps "Ask", then kept while the book is open,
+    /// so the book's text is read for questions only once.
+    @State private var chat: ChatModel?
+    @State private var showsChat = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.answerService) private var answerService
 
     init(book: ReaderBook) {
         _model = State(initialValue: ReaderModel(book: book))
@@ -25,6 +30,28 @@ struct ReaderView: View {
             .fullScreenCover(isPresented: $showsChapters) {
                 ChapterListView(model: model)
             }
+            .navigationDestination(isPresented: $showsChat) {
+                if let chat {
+                    ChatView(model: chat)
+                }
+            }
+    }
+
+    /// Opens the AI member chat. Ticket 3.3 passes the line the reader selected.
+    private func openChat(about line: BookPassage? = nil) {
+        let chat = chat ?? ChatModel(
+            book: model.book,
+            members: AIMember.members(count: model.aiMemberCount),
+            reachedChapter: model.reachedChapter,
+            answers: answerService
+        )
+        chat.reachedChapter = model.reachedChapter
+        chat.chapterCount = model.chapters?.count
+        if let line {
+            chat.quotedLine = line
+        }
+        self.chat = chat
+        showsChat = true
     }
 
     @ViewBuilder
@@ -49,9 +76,15 @@ struct ReaderView: View {
             }
 
         case .reading(let book, let start):
-            ReadingScreen(model: model, book: book, start: start, scroll: scroll, onBack: { dismiss() }) {
-                showsChapters = true
-            }
+            ReadingScreen(
+                model: model,
+                book: book,
+                start: start,
+                scroll: scroll,
+                onBack: { dismiss() },
+                onChapters: { showsChapters = true },
+                onAsk: { openChat() }
+            )
         }
     }
 }
@@ -82,6 +115,7 @@ private struct ReadingScreen: View {
     let scroll: ReaderScroll
     let onBack: () -> Void
     let onChapters: () -> Void
+    let onAsk: () -> Void
 
     /// Measured from the header, so the page leaves the right room with any text size.
     @State private var bigHeight: CGFloat = 0
@@ -118,7 +152,7 @@ private struct ReadingScreen: View {
                 }
 
                 if scroll.pageShown {
-                    ReaderBottomRow(model: model, action: onChapters)
+                    ReaderBottomRow(model: model, onChapters: onChapters, onAsk: onAsk)
                 }
             }
 
@@ -146,16 +180,29 @@ private struct ReadingScreen: View {
 }
 
 /// "Chapter 2 of 15" with the list icon, and the progress bar for the whole book.
-/// Tapping it opens the chapter list. The "Ask" button comes with the AI chat.
+/// Tapping it opens the chapter list. "Ask" with Margo's picture opens the AI member chat.
 private struct ReaderBottomRow: View {
     let model: ReaderModel
-    let action: () -> Void
+    let onChapters: () -> Void
+    let onAsk: () -> Void
 
     @ScaledMetric(relativeTo: .callout) private var iconSize: CGFloat = 17
 
     var body: some View {
         let chapterText = model.chapterText ?? ""
-        Button(action: action) {
+        HStack(spacing: 18) {
+            chapterButton(chapterText)
+            AskMemberButton(member: AIMember.members(count: model.aiMemberCount)[0], action: onAsk)
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .padding(.leading, Spacing.screenEdge)
+        .padding(.trailing, 16)
+        .background(Color.page.ignoresSafeArea(edges: .bottom))
+    }
+
+    private func chapterButton(_ chapterText: String) -> some View {
+        Button(action: onChapters) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Image(systemName: "list.bullet")
@@ -175,10 +222,6 @@ private struct ReaderBottomRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(chapterText). Open the chapter list")
         .accessibilityValue(Text(model.bookProgress, format: .percent.precision(.fractionLength(0))))
-        .padding(.top, 8)
-        .padding(.bottom, 8)
-        .padding(.horizontal, Spacing.screenEdge)
-        .background(Color.page.ignoresSafeArea(edges: .bottom))
     }
 }
 

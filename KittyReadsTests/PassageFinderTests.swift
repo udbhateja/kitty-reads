@@ -125,6 +125,51 @@ struct PassageFinderTests {
         #expect(passages.first?.text.contains("Watson") == true)
     }
 
+    // MARK: The story so far
+
+    @Test(arguments: 1...5)
+    func overviewSpreadsOverReachedChaptersOnly(reached: Int) {
+        let passages = Self.finder.overview(reachedChapter: reached)
+        #expect(!passages.isEmpty)
+        #expect(passages.count <= PassageFinder.defaultLimit)
+        #expect(passages.allSatisfy { $0.chapter <= reached })
+        #expect(passages.map(\.chapter) == passages.map(\.chapter).sorted())
+        // From the start of the book to the end of the reached chapter.
+        #expect(passages.first?.chapter == 1)
+        #expect(passages.last?.text.contains("Paragraph 6 of chapter \(reached).") == true)
+        for later in (reached + 1)..<Self.secret.count {
+            #expect(!passages.contains { $0.text.contains(Self.secret[later]) })
+        }
+    }
+
+    @Test func overviewOfAShortBookIsTheWholeBook() {
+        let finder = PassageFinder(chapters: [ChapterText(chapter: 1, text: "Mira lit the lantern.")])
+        #expect(finder.overview(reachedChapter: 1) == [BookPassage(chapter: 1, text: "Mira lit the lantern.")])
+        #expect(finder.overview(reachedChapter: 0).isEmpty)
+    }
+
+    // MARK: The selected line
+
+    @Test func selectedLinesPassageIsAlwaysSent() {
+        // Chapter 5 talks about the stick most, but the line is in Chapter 1.
+        let line = BookPassage(chapter: 1, text: "Paragraph 3 of chapter 1.  The stick\nlay on the table.")
+        let passages = Self.finder.best(for: "stick", reachedChapter: 5, keeping: line, limit: 2)
+        #expect(passages.count == 2)
+        #expect(passages.first?.text.contains("Paragraph 3 of chapter 1.") == true)
+    }
+
+    @Test func selectedLineFindsItsPassageEvenWithNoSearchWords() {
+        let line = BookPassage(chapter: 2, text: "Paragraph 4 of chapter 2.")
+        let passages = Self.finder.best(for: "Why?", reachedChapter: 2, keeping: line)
+        #expect(passages.count == 1)
+        #expect(passages.first?.text.contains("Paragraph 4 of chapter 2.") == true)
+    }
+
+    @Test func selectedLineFromALaterChapterIsNotKept() {
+        let line = BookPassage(chapter: 4, text: "Paragraph 1 of chapter 4.")
+        #expect(Self.finder.best(for: "Why?", reachedChapter: 3, keeping: line).isEmpty)
+    }
+
     @Test func plainWordsMatchTheBooksForms() {
         #expect(PassageFinder.words(in: "Mortimer’s sticks") == PassageFinder.words(in: "mortimer stick"))
         #expect(PassageFinder.words(in: "Who is the Baskerville?") == ["baskerville"])

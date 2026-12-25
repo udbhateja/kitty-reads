@@ -129,7 +129,7 @@ final class ReaderModel {
         chapterStore: ChapterProgressStore = ChapterProgressStore(),
         textSizes: BookTextSizeStore = BookTextSizeStore(),
         inClub: Bool = false,
-        aiMemberCount: Int = 3
+        aiMemberCount: Int = AIMember.defaultCount
     ) {
         self.book = book
         self.opener = opener

@@ -3,7 +3,7 @@ import NaturalLanguage
 
 /// A short piece of the book with its chapter number.
 /// Encodes as `{ chapter, text }`, the shape the `ask` Edge Function takes.
-nonisolated struct BookPassage: Equatable, Encodable, Sendable {
+nonisolated struct BookPassage: Codable, Equatable, Sendable {
     let chapter: Int
     let text: String
 }
@@ -69,25 +69,53 @@ nonisolated struct PassageFinder: Sendable {
     ///   - query: the `searchText` from translate-question, plus the reader's own question.
     ///   - reachedChapter: the highest chapter the reader has opened. Skipping ahead
     ///     unlocks every chapter before it (SPEC.md, Decisions).
+    ///   - line: the line the reader selected. The passage it comes from is always one of them,
+    ///     so the AI member sees the line in its place. Left out if it is after `reachedChapter`.
     /// - Returns: up to `limit` passages, and never more than the server takes.
     ///   Passages next to each other are joined into one.
     ///   Empty when nothing matches; the server then says the book doesn't tell.
-    func best(for query: String, reachedChapter: Int, limit: Int = defaultLimit) -> [BookPassage] {
+    func best(for query: String, reachedChapter: Int, keeping line: BookPassage? = nil, limit: Int = defaultLimit) -> [BookPassage] {
         // The spoiler rule: drop later chapters first, so they can't even be scored.
         let allowed = pieces.indices.filter { pieces[$0].chapter <= reachedChapter }
         let queryWords = Set(Self.words(in: query))
         let limit = min(limit, ServerLimits.passages)
-        guard !allowed.isEmpty, !queryWords.isEmpty, limit > 0 else { return [] }
+        guard !allowed.isEmpty, limit > 0 else { return [] }
 
-        let ranked = Self.bm25(queryWords, over: allowed.map { pieces[$0] })
-        let chosen = zip(allowed, ranked)
-            .filter { $0.1 > 0 }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
-            .prefix(limit)
-            .map(\.0)
-            .sorted()
+        let lineIndex = line.flatMap { index(of: $0, in: allowed) }
+        var chosen = lineIndex.map { [$0] } ?? []
+        if !queryWords.isEmpty {
+            let ranked = Self.bm25(queryWords, over: allowed.map { pieces[$0] })
+            chosen += zip(allowed, ranked)
+                .filter { $0.1 > 0 && $0.0 != lineIndex }
+                .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
+                .prefix(limit - chosen.count)
+                .map(\.0)
+        }
 
-        return joinNeighbours(chosen)
+        return joinNeighbours(chosen.sorted())
+    }
+
+    /// Passages spread evenly over chapters 1...`reachedChapter`, in book order,
+    /// for questions about the whole story so far, like "What has happened so far?".
+    /// A word search finds little for those. The last passage of `reachedChapter` is always one of them.
+    func overview(reachedChapter: Int, limit: Int = defaultLimit) -> [BookPassage] {
+        // The spoiler rule: only chapters the reader has reached.
+        let allowed = pieces.indices.filter { pieces[$0].chapter <= reachedChapter }
+        let count = min(limit, ServerLimits.passages, allowed.count)
+        guard count > 0 else { return [] }
+
+        // Counted back from the last allowed passage, so it is always in.
+        let step = count > 1 ? Double(allowed.count - 1) / Double(count - 1) : 0
+        let chosen = Set((0..<count).map { allowed[allowed.count - 1 - Int((Double($0) * step).rounded())] })
+        return joinNeighbours(chosen.sorted())
+    }
+
+    /// The allowed passage the selected line comes from, found by its start.
+    /// Spaces are matched loosely, because passages join a book's wrapped lines.
+    private func index(of line: BookPassage, in allowed: [Int]) -> Int? {
+        let start = String(line.text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80))
+        guard !start.isEmpty else { return nil }
+        return allowed.first { pieces[$0].chapter == line.chapter && pieces[$0].body.contains(start) }
     }
 
     // MARK: - Scoring

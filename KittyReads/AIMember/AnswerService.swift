@@ -51,10 +51,13 @@ nonisolated struct ReaderQuestion: Equatable, Sendable {
     var history: [ChatTurn] = []
     /// The language hear-question found, when the reader talked instead of typing.
     var spokenLanguage: AILanguage?
+    /// A question about the whole story so far, like the chat's first suggestions.
+    /// Then passages are spread over the reached chapters instead of searched for.
+    var wantsOverview = false
 }
 
-/// The AI member's answer, checked and ready to show.
-nonisolated struct MemberAnswer: Equatable, Sendable {
+/// The AI member's answer, checked and ready to show. The chat saves it on the phone.
+nonisolated struct MemberAnswer: Codable, Equatable, Sendable {
     let kind: AskReply.Kind
     /// In English letters, for the chat.
     let text: String
@@ -116,7 +119,10 @@ nonisolated struct ServerAnswerService: AnswerService {
         // The spoiler rule, in code, before the request: passages only from chapters 1...reached.
         // PassageFinder already drops later chapters; this keeps the rule next to the request too.
         let query = [translated.searchText, text, selectedLine?.text].compactMap(\.self).joined(separator: " ")
-        let passages = book.passages.best(for: query, reachedChapter: reached).filter { $0.chapter <= reached }
+        let found = question.wantsOverview
+            ? book.passages.overview(reachedChapter: reached)
+            : book.passages.best(for: query, reachedChapter: reached, keeping: selectedLine)
+        let passages = found.filter { $0.chapter <= reached }
 
         let reply = try await server.call(
             "ask",

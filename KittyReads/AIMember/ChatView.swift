@@ -1,0 +1,231 @@
+import SwiftUI
+
+/// The AI member chat (SPEC.md, screen 4; DESIGN.md, AI chat).
+///
+/// Typing only for now. The talk bar and mic button (ticket 5.1) and the Listen button
+/// (ticket 5.2) come later, in the places the design shows.
+struct ChatView: View {
+    let model: ChatModel
+
+    @State private var network = NetworkMonitor()
+    @FocusState private var isTyping: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var hasTabs: Bool { model.members.count > 1 }
+    /// One row while typing. Also at the accessibility text sizes, where the big header
+    /// would leave almost no room for the chat.
+    private var isHeaderSmall: Bool { isTyping || dynamicTypeSize.isAccessibilitySize }
+    /// One member, or typing: the header has a torn edge, and the chat tucks under it.
+    private var hasTornEdge: Bool { isTyping || !hasTabs }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                ChatHeader(
+                    member: model.selected,
+                    chapter: model.reachedChapter,
+                    isThinking: model.isThinking,
+                    isSmall: isHeaderSmall,
+                    hasTornEdge: hasTornEdge
+                ) {
+                    dismiss()
+                }
+                if hasTabs && !isTyping {
+                    MemberTabs(members: model.members, selected: model.selected) { model.select($0) }
+                }
+            }
+            // The chat scrolls; the header never gets squeezed.
+            .fixedSize(horizontal: false, vertical: true)
+            .zIndex(1)
+
+            messages
+                .padding(.top, hasTornEdge ? -TornEdge.depth : 0)
+
+            TypingBar(model: model, isTyping: $isTyping)
+        }
+        .background(Color.page)
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await model.load() }
+        .task { await network.watch() }
+        .onChange(of: network.isOnline, initial: true) {
+            model.isOnline = network.isOnline && !Self.demoOffline
+        }
+    }
+
+    private var messages: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.betweenMessages) {
+                    if model.showsGreeting {
+                        Text(model.greeting)
+                            .textStyle(.greeting)
+                            .foregroundStyle(Color.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, Spacing.screenEdge)
+                            .padding(.top, 8)
+                            .padding(.bottom, 6)
+                    }
+
+                    ForEach(model.entries) { entry in
+                        ChatEntryView(
+                            entry: entry,
+                            lookingText: model.lookingText,
+                            closedChapterText: model.closedChapterText,
+                            problem: model.problem(for: entry)
+                        ) {
+                            model.retry(entry.id)
+                        }
+                        .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
+                    }
+
+                    if let note = model.note {
+                        ChatNoteStrip(note: note)
+                    }
+
+                    if !model.suggestions.isEmpty {
+                        SuggestedQuestions(questions: model.suggestions) { model.ask(suggestion: $0) }
+                    }
+
+                    Color.clear.frame(height: 1).id(Self.end)
+                }
+                .padding(.top, 12 + (hasTornEdge ? TornEdge.depth : 0))
+                .padding(.bottom, 14)
+                .motion(Motion.myMessage, value: model.entries.count)
+            }
+            // A short chat starts at the top; a long one opens at its end and stays there as it grows.
+            .defaultScrollAnchor(.top, for: .alignment)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: scrollKey) {
+                // New question, new answer, or a note: the chat scrolls to it.
+                withMotion(Motion.scrollToAnswer, reduceMotion: reduceMotion) {
+                    proxy.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: model.selected) {
+                proxy.scrollTo(Self.end, anchor: .bottom)
+            }
+        }
+    }
+
+    /// Changes whenever something new shows at the end of the chat.
+    private var scrollKey: String {
+        let last = model.entries.last
+        let status = switch last?.status {
+        case .waiting: "waiting"
+        case .failed: "failed"
+        case .answered: "answered"
+        case nil: "none"
+        }
+        return "\(model.entries.count)-\(status)-\(String(describing: model.note))"
+    }
+
+    private static let end = "end"
+
+    private static var demoOffline: Bool {
+        #if DEBUG
+        ChatDemo.isOffline
+        #else
+        false
+        #endif
+    }
+}
+
+/// The `quiet` field ("Ask in your language") and the pink "Ask".
+/// The mic button (ticket 5.1) goes to the left of the field.
+private struct TypingBar: View {
+    let model: ChatModel
+    var isTyping: FocusState<Bool>.Binding
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                // Our own placeholder, because the field's own one doesn't wrap with large text.
+                if model.draft.isEmpty {
+                    Text(ChatWords.placeholder)
+                        .textStyle(.answer)
+                        .foregroundStyle(Color.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+                // No title: on iOS a field's title shows as its placeholder.
+                TextField("", text: Binding(get: { model.draft }, set: typed), axis: .vertical)
+                    .textStyle(.answer)
+                    .foregroundStyle(Color.ink)
+                    .tint(Color.blueSmall)
+                    .lineLimit(1...5)
+                    .submitLabel(.send)
+                    .focused(isTyping)
+                    .accessibilityLabel("Your question")
+                    .accessibilityHint(ChatWords.placeholder)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+
+            Button("Ask") { model.send() }
+                .buttonStyle(AskStyle())
+                .disabled(!model.canAsk)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.quiet.ignoresSafeArea(.container, edges: .bottom))
+    }
+
+    private func typed(_ text: String) {
+        // The return key at the end sends, like "Ask".
+        if text.hasSuffix("\n"), text.count == model.draft.count + 1 {
+            model.type(String(text.dropLast()))
+            // Sent after the field's own update, so the field takes the empty text.
+            // Sent inside it, the field puts the old text back.
+            Task { model.send() }
+            return
+        }
+        // Other line breaks, such as pasted ones, become spaces.
+        model.type(text.replacingOccurrences(of: "\n", with: " "))
+    }
+}
+
+/// "Ask" in the typing bar: `pinkAction`, or `quiet` with `inkSoft` text when turned off.
+private struct AskStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .textStyle(.mainButton)
+            .foregroundStyle(isEnabled ? Color.onColor : Color.inkSoft)
+            .padding(.horizontal, 12)
+            .frame(minWidth: 80, maxHeight: .infinity)
+            .background(isEnabled ? Color.pinkAction : Color.quiet)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
+#Preview("Three members") {
+    NavigationStack {
+        ChatView(model: ChatModel(
+            book: FakeBookOpener.sampleBook,
+            reachedChapter: 2,
+            answers: FakeAnswerService(delay: .seconds(2)),
+            loadIndex: { _ in FakeAnswerService.sampleBook },
+            store: ChatStore(folder: .temporaryDirectory.appending(path: "chat-preview-3"))
+        ))
+    }
+}
+
+#Preview("One member") {
+    NavigationStack {
+        ChatView(model: ChatModel(
+            book: FakeBookOpener.sampleBook,
+            members: [.margo],
+            reachedChapter: 12,
+            answers: FakeAnswerService(delay: .seconds(2)),
+            loadIndex: { _ in FakeAnswerService.sampleBook },
+            store: ChatStore(folder: .temporaryDirectory.appending(path: "chat-preview-1"))
+        ))
+    }
+}

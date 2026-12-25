@@ -34,6 +34,37 @@ struct AnswerServiceTests {
         }
     }
 
+    /// "What has happened so far?" shares no rare word with the book, so a search finds nothing.
+    @Test func storySoFarSendsPassagesFromEveryReachedChapter() async throws {
+        let book = try await BookIndex.load(ThreeChapterBook.file)
+        let fake = try await backend(searchText: "What has happened so far?")
+
+        _ = try await ServerAnswerService(server: fake).answer(
+            ReaderQuestion(text: "What has happened so far?", reachedChapter: 2, wantsOverview: true),
+            in: book
+        )
+
+        let ask = try sentAsk(await fake.sentBodies)
+        #expect(Set(ask.passages.map(\.chapter)) == [1, 2])
+        let text = ask.passages.map(\.text).joined().lowercased()
+        for word in ThreeChapterBook.chapter3Words {
+            #expect(!text.contains(word))
+        }
+    }
+
+    @Test func selectedLinesPassageIsSent() async throws {
+        let fake = try await backend(searchText: "Why does this matter?")
+        let line = BookPassage(chapter: 1, text: "Mira carried a brass lantern")
+
+        _ = try await ServerAnswerService(server: fake).answer(
+            ReaderQuestion(text: "Why does this matter?", reachedChapter: 2, selectedLine: line),
+            in: Self.book
+        )
+
+        let ask = try sentAsk(await fake.sentBodies)
+        #expect(ask.passages.contains { $0.chapter == 1 && $0.text.contains("brass lantern into the first room") })
+    }
+
     /// The check above can see Chapter 3's words: once the reader reaches Chapter 3, they are sent.
     @Test func chapter3IsSentOnceReached() async throws {
         let book = try await BookIndex.load(ThreeChapterBook.file)

@@ -14,7 +14,7 @@ import Foundation
 /// The app doesn't retry a bad reply: the server already tried twice,
 /// and every call uses one of the reader's daily AI questions.
 nonisolated struct AskReply: CheckedReply, Equatable {
-    enum Kind: String, Decodable, Sendable {
+    enum Kind: String, Codable, Sendable {
         /// The passages had the answer.
         case answer
         /// The answer is in a chapter the reader hasn't reached.
@@ -23,7 +23,7 @@ nonisolated struct AskReply: CheckedReply, Equatable {
         case notFound = "not_found"
     }
 
-    struct Quote: Decodable, Equatable, Sendable {
+    struct Quote: Codable, Equatable, Sendable {
         let chapter: Int
         let text: String
     }

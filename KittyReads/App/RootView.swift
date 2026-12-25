@@ -6,11 +6,13 @@ struct RootView: View {
         bookSearch: GutenbergSearch(),
         downloads: BookDownloads(downloader: GutenbergDownloader())
     )
+    @State private var answers = AppAnswerService.make()
 
     var body: some View {
         NavigationStack {
             FindBookView(model: findModel)
         }
+        .environment(\.answerService, answers)
     }
 }
 

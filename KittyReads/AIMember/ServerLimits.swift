@@ -20,6 +20,9 @@ nonisolated enum ServerLimits {
     static let passages = 10
     /// `MAX_VOICE_TEXT`: the longest reply the voice reads (SPEC.md: spoken replies up to 1,000 characters).
     static let voiceText = 1000
+    /// Questions a reader can ask in one day: `LIMITS.translate.user` and `LIMITS.ask.user`
+    /// in `supabase/functions/_shared/server.ts`. Each question uses one of each.
+    static let dailyQuestions = 50
 }
 
 nonisolated extension String {
