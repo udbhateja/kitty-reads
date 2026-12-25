@@ -1,0 +1,71 @@
+{
+  "identifier" : "4B52C0DE",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "1799.0",
+      "familyShareable" : false,
+      "internalID" : "6740000002",
+      "localizations" : [
+        {
+          "description" : "No limit on books. Paid once.",
+          "displayName" : "Lifetime Member",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "app.kittyreads.bookclub.member.lifetime",
+      "referenceName" : "Lifetime Member",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_IN",
+    "_storefront" : "IND"
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21600001",
+      "localizations" : [
+
+      ],
+      "name" : "Membership",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "599.0",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6740000001",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "No limit on books. Renews every year.",
+              "displayName" : "Annual Member",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.kittyreads.bookclub.member.annual",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Annual Member",
+          "subscriptionGroupID" : "21600001",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

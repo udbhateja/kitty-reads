@@ -36,6 +36,10 @@ struct FindBookView: View {
         .navigationDestination(item: $model.bookToRead) { book in
             ReaderView(book: book)
         }
+        // No back arrow and no swipe down: "Not now" is the way out.
+        .fullScreenCover(item: $model.paywall) { paywall in
+            PaywallView(model: paywall, onClose: model.closePaywall)
+        }
     }
 }
 
@@ -73,9 +77,12 @@ private struct FindBookContent: View {
                 sectionLabel("Free books from Project Gutenberg")
                     .padding(.horizontal, Spacing.screenEdge)
                 ForEach(books) { book in
-                    BookResultItem(book: book, downloads: model.downloads) {
-                        model.read(book)
-                    }
+                    BookResultItem(
+                        book: book,
+                        downloads: model.downloads,
+                        onDownload: { Task { await model.download(book) } },
+                        onRead: { model.read(book) }
+                    )
                 }
             }
 
@@ -116,6 +123,7 @@ private struct FindBookContent: View {
 private struct BookResultItem: View {
     let book: GutenbergBook
     let downloads: BookDownloads
+    let onDownload: () -> Void
     let onRead: () -> Void
 
     var body: some View {
@@ -124,7 +132,7 @@ private struct BookResultItem: View {
             BookResultRow(
                 book: book,
                 state: state,
-                onDownload: { downloads.start(book) },
+                onDownload: onDownload,
                 onRead: onRead
             )
             .padding(.horizontal, Spacing.screenEdge)
@@ -135,7 +143,7 @@ private struct BookResultItem: View {
                     text: "That didn't download.",
                     buttonTitle: "Try again"
                 ) {
-                    downloads.start(book)
+                    onDownload()
                 }
             }
         }

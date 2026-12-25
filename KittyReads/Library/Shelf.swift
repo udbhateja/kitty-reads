@@ -45,6 +45,15 @@ protocol BookShelf {
     /// Takes the book off the phone. The reader's place, finished chapters and chats
     /// stay, so getting the book again carries on from there.
     func remove(_ book: ShelfBook) async throws
+
+    /// The IDs of the books on the phone, for the Free shelf limit.
+    func bookIDs() async throws -> [String]
+}
+
+extension BookShelf {
+    func bookIDs() async throws -> [String] {
+        try await books().map(\.id)
+    }
 }
 
 /// "Remove this book?" (DESIGN.md, Library, "Remove message words").

@@ -73,6 +73,11 @@ final class MyClubs {
         clubs.contains { club in club.gutenbergID.map(ClubScreenModel.readerID(of:)) == bookID }
     }
 
+    /// The books of my clubs, as reader IDs. They don't count toward the Free shelf.
+    var bookIDs: Set<String> {
+        Set(clubs.compactMap { club in club.gutenbergID.map(ClubScreenModel.readerID(of:)) })
+    }
+
     /// One club's chat and members, for the club screen.
     /// The app shows clubs only after login, so the reader is signed in. If not,
     /// a made-up ID keeps the screen working: it shows the saved chat, and the

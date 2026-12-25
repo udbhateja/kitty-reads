@@ -29,6 +29,11 @@ final class BookDownloads {
         states.values.count { $0 == .onPhone }
     }
 
+    /// The books downloading now. They count toward the Free shelf already.
+    var downloadingIDs: [GutenbergBook.ID] {
+        Array(tasks.keys)
+    }
+
     func state(of book: GutenbergBook) -> State {
         states[book.id] ?? .notOnPhone
     }

@@ -95,6 +95,11 @@ final class PhoneBookShelf: BookShelf {
         try FileManager.default.removeItem(at: book.file)
     }
 
+    /// Only looks at the file names, so it is fast and never opens a book.
+    func bookIDs() async throws -> [String] {
+        try fileNames().map { ($0 as NSString).deletingPathExtension }
+    }
+
     // MARK: Files
 
     private func fileNames() throws -> [String] {
