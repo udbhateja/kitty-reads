@@ -155,6 +155,72 @@ struct BookShelfTests {
         #expect(try Data(contentsOf: cover) == Data("a picture".utf8))
     }
 
+    /// Details saved before the chapter rules changed count chapters the old way.
+    @Test func detailsFromOlderRulesAreReadAgain() async throws {
+        let phone = Phone()
+        try phone.add("gutenberg-1", downloaded: .now)
+        let old = BookDetails(title: "Old title", author: nil, chapters: FakeBookOpener.sampleChapters, rules: nil)
+        try FileManager.default.createDirectory(at: phone.details, withIntermediateDirectories: true)
+        try JSONEncoder().encode(old).write(to: phone.details.appending(path: "gutenberg-1.json"))
+        let reader = FakeDetailsReader()
+
+        let book = try #require(try await phone.shelf(reader).books().first)
+
+        #expect(reader.reads == ["gutenberg-1"])
+        #expect(book.title == "Title of gutenberg-1")
+    }
+
+    @Test func aRemovedBookKeepsItsPlaceForNextTime() async throws {
+        let phone = Phone()
+        try phone.add("gutenberg-1", downloaded: .now)
+        try await phone.chapters.save(ChapterProgress(reached: 2, open: 2, finished: 1), for: "gutenberg-1")
+        try await phone.places.save(place("ch2.xhtml", progression: 0.4), for: "gutenberg-1")
+        let shelf = phone.shelf(FakeDetailsReader())
+        let book = try #require(try await shelf.books().first)
+
+        try await shelf.remove(book)
+
+        #expect(try await shelf.books().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: book.file.path(percentEncoded: false)))
+        #expect(try await phone.places.place(for: "gutenberg-1") == place("ch2.xhtml", progression: 0.4))
+        #expect(try await phone.chapters.progress(for: "gutenberg-1") == ChapterProgress(reached: 2, open: 2, finished: 1))
+        // The club still hears how far I am.
+        let furthest = try #require(await shelf.furthestPlace(inBook: "gutenberg-1"))
+        #expect(furthest.chapter == 2)
+        #expect(abs(furthest.progress - 0.4) < 0.0001)
+
+        // Getting it again puts me back where I was.
+        try phone.add("gutenberg-1", downloaded: .now)
+        let again = try #require(try await shelf.books().first)
+        #expect(again.chapter == 2)
+        #expect(again.progress == book.progress)
+    }
+
+    @Test func aBookGotAgainIsReadAgainAndComesFirst() async throws {
+        let phone = Phone()
+        try phone.add("gutenberg-1", downloaded: .distantPast)
+        try phone.add("gutenberg-2", downloaded: Date(timeIntervalSinceNow: -60))
+        try await phone.places.save(place("ch1.xhtml", progression: 0.1), for: "gutenberg-1")
+        let reader = FakeDetailsReader()
+        let shelf = phone.shelf(reader)
+        _ = try await shelf.books()
+
+        // A new file, later than what was saved about the old one.
+        try phone.add("gutenberg-1", downloaded: Date(timeIntervalSinceNow: 60))
+        let books = try await shelf.books()
+
+        #expect(books.map(\.id) == ["gutenberg-1", "gutenberg-2"])
+        #expect(reader.reads.filter { $0 == "gutenberg-1" }.count == 2)
+        #expect(reader.reads.filter { $0 == "gutenberg-2" }.count == 1)
+    }
+
+    @Test func removingABookThatIsAlreadyGoneDoesNothing() async throws {
+        let phone = Phone()
+        let gone = ShelfBook(id: "gutenberg-1", title: "Gone", author: nil, file: phone.books.appending(path: "gutenberg-1.epub"))
+
+        try await phone.shelf(FakeDetailsReader()).remove(gone)
+    }
+
     @Test func aBookThatCantBeReadStaysOnTheShelf() async throws {
         let phone = Phone()
         try phone.add("gutenberg-1", downloaded: .now)
@@ -190,11 +256,23 @@ struct BookShelfTests {
 
 private struct FailingShelf: BookShelf {
     func books() async throws -> [ShelfBook] { throw CocoaError(.fileReadNoPermission) }
+    func remove(_ book: ShelfBook) async throws {}
 }
 
-private struct ListShelf: BookShelf {
+private final class ListShelf: BookShelf {
     var list: [ShelfBook] = []
+    var removeFails = false
+
+    init(list: [ShelfBook] = []) {
+        self.list = list
+    }
+
     func books() async throws -> [ShelfBook] { list }
+
+    func remove(_ book: ShelfBook) async throws {
+        if removeFails { throw CocoaError(.fileWriteNoPermission) }
+        list.removeAll { $0.id == book.id }
+    }
 }
 
 private func club(_ name: String) -> Club {
@@ -236,6 +314,35 @@ struct HomeModelTests {
 
         #expect(model.books == [book])
         #expect(!model.booksFailed)
+    }
+
+    @Test func removeItTakesTheBookOffHome() async {
+        let book = ShelfBook(id: "gutenberg-1", title: "Emma", author: nil, file: URL.temporaryDirectory)
+        let model = home(shelf: ListShelf(list: [book]))
+        await model.loadBooks()
+
+        await model.remove(book)
+
+        #expect(model.books == [])
+        #expect(!model.removeFailed)
+    }
+
+    @Test func saysWhenABookCantBeRemoved() async {
+        let book = ShelfBook(id: "gutenberg-1", title: "Emma", author: nil, file: URL.temporaryDirectory)
+        let shelf = ListShelf(list: [book])
+        shelf.removeFails = true
+        let model = home(shelf: shelf)
+        await model.loadBooks()
+
+        await model.remove(book)
+
+        #expect(model.books == [book])
+        #expect(model.removeFailed)
+    }
+
+    @Test func theRemoveMessageNamesTheClubOnlyForItsBook() {
+        #expect(!RemoveWords.text(clubBook: false).contains("Get the book"))
+        #expect(RemoveWords.text(clubBook: true).hasSuffix("Your club will show “Get the book” again."))
     }
 
     @Test func saysWhenTheShelfCantBeRead() async {
@@ -301,5 +408,22 @@ struct HomeModelTests {
         await task.value
 
         #expect(!model.showsClubsError)
+    }
+}
+
+// MARK: - Swiping a book row
+
+struct RowSwipeTests {
+    @Test(arguments: [
+        (false, -20.0, -20.0, false), // barely moved: closes again
+        (false, -60.0, -60.0, true),
+        (false, -500.0, -84.0, true), // a long swipe stops at "Remove"
+        (false, 40.0, 0.0, false), // never to the right
+        (true, 30.0, -54.0, true),
+        (true, 60.0, -24.0, false), // swiped back
+    ])
+    func rowFollowsTheFingerAndSettles(isOpen: Bool, drag: CGFloat, offset: CGFloat, stays: Bool) {
+        #expect(RowSwipe.offset(isOpen: isOpen, drag: drag) == offset)
+        #expect(RowSwipe.staysOpen(isOpen: isOpen, drag: drag) == stays)
     }
 }

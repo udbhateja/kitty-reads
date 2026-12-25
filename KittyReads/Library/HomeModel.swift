@@ -10,6 +10,8 @@ final class HomeModel {
     private(set) var books: [ShelfBook]?
     /// "That didn't work." with "Try again", in place of the books.
     private(set) var booksFailed = false
+    /// "That didn't work." above the books: a book couldn't be removed.
+    private(set) var removeFailed = false
     /// "My clubs".
     let clubs: MyClubs
 
@@ -48,6 +50,18 @@ final class HomeModel {
             Self.log.error("The shelf can't be read: \(error)")
             booksFailed = true
         }
+    }
+
+    /// "Remove it". The reader's place stays on the phone.
+    func remove(_ book: ShelfBook) async {
+        removeFailed = false
+        do {
+            try await shelf.remove(book)
+        } catch {
+            Self.log.error("Book \(book.id, privacy: .public) not removed: \(error)")
+            removeFailed = true
+        }
+        await loadBooks()
     }
 
     func loadClubs() async {

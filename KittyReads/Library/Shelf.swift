@@ -27,6 +27,11 @@ nonisolated struct ShelfBook: Identifiable, Hashable, Sendable {
         Int(id.split(separator: "-").last ?? "") ?? 0
     }
 
+    /// The free book's number at Gutenberg. nil for a book from somewhere else.
+    var gutenbergID: Int? {
+        id.hasPrefix("gutenberg-") ? Int(id.dropFirst("gutenberg-".count)) : nil
+    }
+
     var readerBook: ReaderBook {
         ReaderBook(id: id, title: title, file: file, author: author)
     }
@@ -36,4 +41,21 @@ nonisolated struct ShelfBook: Identifiable, Hashable, Sendable {
 protocol BookShelf {
     /// The book read or added last comes first.
     func books() async throws -> [ShelfBook]
+
+    /// Takes the book off the phone. The reader's place, finished chapters and chats
+    /// stay, so getting the book again carries on from there.
+    func remove(_ book: ShelfBook) async throws
+}
+
+/// "Remove this book?" (DESIGN.md, Library, "Remove message words").
+nonisolated enum RemoveWords {
+    static let title = "Remove this book?"
+    static let remove = "Remove it"
+    static let keep = "Keep it"
+
+    /// - Parameter clubBook: I am in a club that reads this book.
+    static func text(clubBook: Bool) -> String {
+        let text = "It comes off this phone. Your place is saved, so you can get it again and carry on."
+        return clubBook ? text + " Your club will show “Get the book” again." : text
+    }
 }

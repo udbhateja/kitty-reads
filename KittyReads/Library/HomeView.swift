@@ -7,6 +7,11 @@ struct HomeView: View {
 
     /// The screen Home has opened.
     @State private var opened: Destination?
+    /// The book whose row shows "Remove". Only one at a time.
+    @State private var swiped: ShelfBook.ID?
+    /// The book "Remove this book?" is about.
+    @State private var asking: ShelfBook?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Destination: Hashable {
         case findBook
@@ -23,30 +28,53 @@ struct HomeView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    MyBooksSection(model: model) { opened = .book($0.readerBook) }
+                    MyBooksSection(
+                        model: model,
+                        swiped: $swiped,
+                        onOpen: { book in tap { opened = .book(book.readerBook) } },
+                        onRemove: ask
+                    )
                     MyClubsSection(
                         model: model,
-                        onOpen: { opened = .club($0) },
-                        onStartOrJoin: { opened = .startOrJoin }
+                        onOpen: { club in tap { opened = .club(club) } },
+                        onStartOrJoin: { tap { opened = .startOrJoin } }
                     )
                 }
                 .padding(.top, 20)
                 .padding(.bottom, 26)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // A tap anywhere else closes a swiped row.
+                .contentShape(Rectangle())
+                .onTapGesture { swiped = nil }
             }
             // Tucks under the header's torn edge.
             .padding(.top, -TornEdge.depth)
             .contentMargins(.top, TornEdge.depth, for: .scrollContent)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                FindBar { opened = .findBook }
+                FindBar { tap { opened = .findBook } }
             }
         }
         .background(Color.page)
         .toolbar(.hidden, for: .navigationBar)
+        // Covers the Find bar, so "Remove it" is the only pink on the screen.
+        .overlay {
+            if let asking {
+                PaperMessage(
+                    title: RemoveWords.title,
+                    text: RemoveWords.text(clubBook: model.clubs.hasClub(readingBook: asking.id)),
+                    mainButton: RemoveWords.remove,
+                    otherButton: RemoveWords.keep,
+                    onMain: { remove(asking) },
+                    onOther: { keep() }
+                )
+                .transition(.move(edge: .bottom))
+            }
+        }
         // Runs again when Home comes back, and when a download finishes.
         .task(id: findModel.downloads.onPhoneCount) { await model.loadBooks() }
         // Runs again when Home comes back, and when the internet comes back.
         .task(id: model.isOnline) { await model.loadClubs() }
+        .onChange(of: opened) { swiped = nil }
         .navigationDestination(item: $opened) { destination in
             switch destination {
             case .findBook:
@@ -73,6 +101,44 @@ struct HomeView: View {
     }
 }
 
+// MARK: - Removing a book
+
+extension HomeView {
+    /// With a row swiped open, a tap only closes it.
+    private func tap(_ action: () -> Void) {
+        if swiped != nil {
+            withMotion(Motion.bookRow, reduceMotion: reduceMotion) { swiped = nil }
+        } else {
+            action()
+        }
+    }
+
+    private func ask(_ book: ShelfBook) {
+        withMotion(Motion.removeMessage, reduceMotion: reduceMotion) {
+            swiped = book.id
+            asking = book
+        }
+    }
+
+    private func keep() {
+        withMotion(Motion.removeMessage, reduceMotion: reduceMotion) {
+            swiped = nil
+            asking = nil
+        }
+    }
+
+    private func remove(_ book: ShelfBook) {
+        keep()
+        Task {
+            await model.remove(book)
+            // Find a book and the club then offer it again.
+            if !model.removeFailed, let id = book.gutenbergID {
+                findModel.downloads.removed(id)
+            }
+        }
+    }
+}
+
 /// The section names, "My books" and "My clubs".
 private struct SectionName: View {
     let text: String
@@ -87,7 +153,9 @@ private struct SectionName: View {
 
 private struct MyBooksSection: View {
     let model: HomeModel
+    @Binding var swiped: ShelfBook.ID?
     let onOpen: (ShelfBook) -> Void
+    let onRemove: (ShelfBook) -> Void
 
     var body: some View {
         if model.booksFailed {
@@ -100,9 +168,26 @@ private struct MyBooksSection: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionName(text: "My books")
+                    if model.removeFailed {
+                        NoteStrip(icon: "exclamationmark.triangle.fill", text: "That didn't work.")
+                            .padding(.horizontal, -Spacing.screenEdge)
+                    }
                     LazyVStack(alignment: .leading, spacing: Spacing.betweenRows) {
                         ForEach(books) { book in
-                            ShelfBookRow(book: book) { onOpen(book) }
+                            SwipeToRemoveRow(
+                                isOpen: swiped == book.id,
+                                onSwipe: { opens in
+                                    if opens {
+                                        swiped = book.id
+                                    } else if swiped == book.id {
+                                        swiped = nil
+                                    }
+                                },
+                                onRemove: { onRemove(book) },
+                                bookTitle: book.title
+                            ) {
+                                ShelfBookRow(book: book, onOpen: { onOpen(book) }, onRemove: { onRemove(book) })
+                            }
                         }
                     }
                 }

@@ -32,8 +32,8 @@ nonisolated enum AIMember: Int, CaseIterable, Codable, Identifiable, Sendable {
 
     /// What the member says before the first question. Always in English
     /// (SPEC.md: the first chat starts in English). Agreed with Uday, 25 Dec.
-    func greeting(chapter: Int) -> String {
-        let both = "We’re both on Chapter \(chapter)."
+    func greeting(chapter: Int, wentBack: Bool = false) -> String {
+        let both = wentBack ? "We’ve both read up to Chapter \(chapter)." : "We’re both on Chapter \(chapter)."
         return switch self {
         case .margo: "\(both) Is there a line you didn’t get?"
         case .quill: "\(both) Did a word seem hard?"

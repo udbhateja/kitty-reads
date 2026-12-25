@@ -91,6 +91,24 @@ struct AnswerServiceTests {
         #expect(!sent.contains { String(decoding: $0.body, as: UTF8.self).contains("Kesh") })
     }
 
+    @Test(arguments: [false, true])
+    func textPastTheReadersSpotIsNotSent(readOn: Bool) async throws {
+        let book = BookIndex(BookText(title: "A Book", author: nil, language: "English", chapters: [
+            ChapterText(chapter: 1, holdsSeveral: true, text: "The stick lay on the table.\n\nKesh took the stick."),
+        ]))
+        let fake = try await backend(searchText: "Who took the stick?")
+        let question = ReaderQuestion(
+            text: "Who took the stick?",
+            reachedChapter: 1,
+            reachedSpot: [readOn ? "keshtookthestick" : "thesticklayonthetable"]
+        )
+
+        _ = try await ServerAnswerService(server: fake).answer(question, in: book)
+
+        let sent = await fake.sentBodies
+        #expect(sent.contains { String(decoding: $0.body, as: UTF8.self).contains("Kesh") } == readOn)
+    }
+
     // MARK: Ticket 4.4: the answer
 
     @Test func answerComesInTheLanguageAskedWithChapterAndQuote() async throws {

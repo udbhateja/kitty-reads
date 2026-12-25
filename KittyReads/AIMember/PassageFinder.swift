@@ -37,27 +37,33 @@ nonisolated struct PassageFinder: Sendable {
     }
 
     private let pieces: [Piece]
+    /// The text of each chapter whose file holds several, to cut where the reader is.
+    private let shared: [Int: String]
 
     /// - Parameter chapters: chapter numbers (1, 2, 3...) and their plain text, in book order.
     init(chapters: [ChapterText]) {
-        var pieces: [Piece] = []
-        for (chapter, text) in chapters.map({ ($0.chapter, $0.text) }) {
-            var lastSentence = ""
-            for body in Self.passages(in: text) {
-                // Keep every passage under the server's limit, lead included.
-                let lead = lastSentence.utf16Length + 1 + body.utf16Length <= Self.maxLength ? lastSentence : ""
-                let words = Self.words(in: lead.isEmpty ? body : lead + " " + body)
-                pieces.append(Piece(
-                    chapter: chapter,
-                    lead: lead,
-                    body: body,
-                    wordCounts: words.reduce(into: [:]) { $0[$1, default: 0] += 1 },
-                    length: words.count
-                ))
-                lastSentence = Self.sentences(in: body).last ?? ""
-            }
+        pieces = chapters.flatMap { Self.pieces(of: $0.text, chapter: $0.chapter) }
+        shared = Dictionary(
+            chapters.filter(\.holdsSeveral).map { ($0.chapter, $0.text) },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private static func pieces(of text: String, chapter: Int) -> [Piece] {
+        var lastSentence = ""
+        return passages(in: text).map { body in
+            // Keep every passage under the server's limit, lead included.
+            let lead = lastSentence.utf16Length + 1 + body.utf16Length <= maxLength ? lastSentence : ""
+            let words = words(in: lead.isEmpty ? body : lead + " " + body)
+            lastSentence = sentences(in: body).last ?? ""
+            return Piece(
+                chapter: chapter,
+                lead: lead,
+                body: body,
+                wordCounts: words.reduce(into: [:]) { $0[$1, default: 0] += 1 },
+                length: words.count
+            )
         }
-        self.pieces = pieces
     }
 
     /// How many passages the book has. For tests and logs.
@@ -74,14 +80,22 @@ nonisolated struct PassageFinder: Sendable {
     ///   - query: the `searchText` from translate-question, plus the reader's own question.
     ///   - reachedChapter: the highest chapter the reader has opened. Skipping ahead
     ///     unlocks every chapter before it (SPEC.md, Decisions).
+    ///   - spot: how far the reader is in `reachedChapter`, when its file holds several
+    ///     chapters (`ChapterProgress.spot`). Without it, nothing of that file comes out.
     ///   - line: the line the reader selected. The passage it comes from is always one of them,
     ///     so the AI member sees the line in its place. Left out if it is after `reachedChapter`.
     /// - Returns: up to `limit` passages, and never more than the server takes.
     ///   Passages next to each other are joined into one.
     ///   Empty when nothing matches; the server then says the book doesn't tell.
-    func best(for query: String, reachedChapter: Int, keeping line: BookPassage? = nil, limit: Int = defaultLimit) -> [BookPassage] {
-        // The spoiler rule: drop later chapters first, so they can't even be scored.
-        let allowed = pieces.indices.filter { pieces[$0].chapter <= reachedChapter }
+    func best(
+        for query: String,
+        reachedChapter: Int,
+        spot: [String]? = nil,
+        keeping line: BookPassage? = nil,
+        limit: Int = defaultLimit
+    ) -> [BookPassage] {
+        // The spoiler rule: drop what comes later first, so it can't even be scored.
+        let allowed = reached(reachedChapter, spot: spot)
         let queryWords = Set(Self.words(in: query))
         let limit = min(limit, ServerLimits.passages)
         guard !allowed.isEmpty, limit > 0 else { return [] }
@@ -89,38 +103,70 @@ nonisolated struct PassageFinder: Sendable {
         let lineIndex = line.flatMap { index(of: $0, in: allowed) }
         var chosen = lineIndex.map { [$0] } ?? []
         if !queryWords.isEmpty {
-            let ranked = Self.bm25(queryWords, over: allowed.map { pieces[$0] })
-            chosen += zip(allowed, ranked)
+            let ranked = Self.bm25(queryWords, over: allowed)
+            chosen += zip(allowed.indices, ranked)
                 .filter { $0.1 > 0 && $0.0 != lineIndex }
                 .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
                 .prefix(limit - chosen.count)
                 .map(\.0)
         }
 
-        return joinNeighbours(chosen.sorted())
+        return joinNeighbours(chosen.sorted(), of: allowed)
     }
 
     /// Passages spread evenly over chapters 1...`reachedChapter`, in book order,
     /// for questions about the whole story so far, like "What has happened so far?".
     /// A word search finds little for those. The last passage of `reachedChapter` is always one of them.
-    func overview(reachedChapter: Int, limit: Int = defaultLimit) -> [BookPassage] {
-        // The spoiler rule: only chapters the reader has reached.
-        let allowed = pieces.indices.filter { pieces[$0].chapter <= reachedChapter }
+    func overview(reachedChapter: Int, spot: [String]? = nil, limit: Int = defaultLimit) -> [BookPassage] {
+        // The spoiler rule: only what the reader has reached.
+        let allowed = reached(reachedChapter, spot: spot)
         let count = min(limit, ServerLimits.passages, allowed.count)
         guard count > 0 else { return [] }
 
         // Counted back from the last allowed passage, so it is always in.
         let step = count > 1 ? Double(allowed.count - 1) / Double(count - 1) : 0
-        let chosen = Set((0..<count).map { allowed[allowed.count - 1 - Int((Double($0) * step).rounded())] })
-        return joinNeighbours(chosen.sorted())
+        let chosen = Set((0..<count).map { allowed.count - 1 - Int((Double($0) * step).rounded()) })
+        return joinNeighbours(chosen.sorted(), of: allowed)
+    }
+
+    // MARK: - The reader's place
+
+    /// Every chapter before the reached one, and that one. Where its file holds several
+    /// chapters, only as far as the paragraph `spot` is in.
+    private func reached(_ chapter: Int, spot: [String]?) -> [Piece] {
+        guard let text = shared[chapter] else { return pieces.filter { $0.chapter <= chapter } }
+        return pieces.filter { $0.chapter < chapter } + Self.pieces(of: Self.read(text, to: spot), chapter: chapter)
+    }
+
+    /// The paragraphs up to the last one that begins as one in `spot` does. Nothing when none does.
+    private static func read(_ text: String, to spot: [String]?) -> String {
+        guard let spot, !spot.isEmpty else { return "" }
+        let paragraphs = text.components(separatedBy: "\n\n")
+        let starts = paragraphs.map(letters)
+        let found = spot.filter { !$0.isEmpty }.compactMap { read in starts.firstIndex { $0.hasPrefix(read) } }
+        guard let last = found.max() else { return "" }
+        return paragraphs[...last].joined(separator: "\n\n")
+    }
+
+    /// Lowercase letters and digits only, as the reader's page counts them (`EPUBReader`).
+    /// Vowel signs, like those of Hindi, are not letters there either.
+    static func letters(_ text: String) -> String {
+        let kept = text.lowercased().unicodeScalars.filter { scalar in
+            switch scalar.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+                 .decimalNumber, .letterNumber, .otherNumber: true
+            default: false
+            }
+        }
+        return String(String.UnicodeScalarView(kept))
     }
 
     /// The allowed passage the selected line comes from, found by its start.
     /// Spaces are matched loosely, because passages join a book's wrapped lines.
-    private func index(of line: BookPassage, in allowed: [Int]) -> Int? {
+    private func index(of line: BookPassage, in allowed: [Piece]) -> Int? {
         let start = String(line.text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80))
         guard !start.isEmpty else { return nil }
-        return allowed.first { pieces[$0].chapter == line.chapter && pieces[$0].body.contains(start) }
+        return allowed.firstIndex { $0.chapter == line.chapter && $0.body.contains(start) }
     }
 
     // MARK: - Scoring
@@ -153,11 +199,11 @@ nonisolated struct PassageFinder: Sendable {
 
     /// Neighbours from the same chapter become one passage, without the repeated sentence,
     /// as long as the result stays under the server's limit.
-    private func joinNeighbours(_ indices: [Int]) -> [BookPassage] {
+    private func joinNeighbours(_ indices: [Int], of allowed: [Piece]) -> [BookPassage] {
         var result: [BookPassage] = []
         var previous: Int?
         for index in indices {
-            let piece = pieces[index]
+            let piece = allowed[index]
             if let previous, previous == index - 1, let last = result.last,
                last.chapter == piece.chapter,
                last.text.utf16Length + 1 + piece.body.utf16Length <= Self.maxLength {

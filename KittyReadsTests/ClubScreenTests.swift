@@ -22,6 +22,7 @@ private func cache() -> ClubCache {
 private struct ListShelf: BookShelf {
     var list: [ShelfBook] = []
     func books() async throws -> [ShelfBook] { list }
+    func remove(_ book: ShelfBook) async throws {}
 }
 
 private func shelfBook(_ id: String, _ title: String) -> ShelfBook {

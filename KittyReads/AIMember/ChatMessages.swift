@@ -151,7 +151,7 @@ private struct AnswerView: View {
 }
 
 /// Listen, Loading… or Stop (DESIGN.md, AI chat, "Listen button").
-/// It never gets narrower than with "Listen", so the strip next to it doesn't move.
+/// It keeps the size it has with "Listen", so the strip next to it doesn't move.
 private struct ListenButton: View {
     let state: ListenState
     let action: () -> Void
@@ -160,15 +160,21 @@ private struct ListenButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                // Holds the width of "Listen" in every state.
-                label(icon: "play.fill", text: "Listen").hidden()
-                switch state {
-                case .ready: label(icon: "play.fill", text: "Listen")
-                case .loading: Text("Loading…")
-                case .playing: label(icon: "stop.fill", text: "Stop")
+            // "Listen" sets the size in every state; the others sit on top of it.
+            label(icon: "play.fill", text: "Listen")
+                .opacity(state == .ready ? 1 : 0)
+                .overlay {
+                    switch state {
+                    case .ready: EmptyView()
+                    case .loading:
+                        // Wider than "Listen", so it uses some of the side room.
+                        Text("Loading…")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .padding(.horizontal, -8)
+                    case .playing: label(icon: "stop.fill", text: "Stop")
+                    }
                 }
-            }
         }
         .buttonStyle(ListenStyle())
         .paperLoading(state == .loading)

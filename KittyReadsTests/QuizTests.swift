@@ -167,6 +167,15 @@ struct QuizBookTests {
         #expect(book.pickPassages().allSatisfy { $0.chapter <= finished })
     }
 
+    /// A file that holds several chapters counts only once it is read to its end.
+    @Test func aSharedFileStillBeingReadGivesNothing() {
+        let index = BookIndex(BookText(title: "T", author: nil, language: "English", chapters: [
+            ChapterText(chapter: 1, text: "Read to the end."),
+            ChapterText(chapter: 2, holdsSeveral: true, text: "Still being read."),
+        ]))
+        #expect(QuizBook(index, finishedChapter: 1).passages.map(\.chapter) == [1])
+    }
+
     @Test func passagesAreSpreadInBookOrder() {
         let chapters = (1...4).map { chapter in
             ChapterText(chapter: chapter, text: (1...6).map { "Chapter \(chapter) paragraph \($0). " + String(repeating: "Words here. ", count: 60) }.joined(separator: "\n\n"))

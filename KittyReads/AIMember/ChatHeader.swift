@@ -6,7 +6,8 @@ import SwiftUI
 /// The header: big with the member's picture, or one row while typing.
 struct ChatHeader: View {
     let member: AIMember
-    let chapter: Int
+    /// "AI member. On Chapter 2, like you", for the big header.
+    let about: String
     let isThinking: Bool
     /// One row: while typing, and at the accessibility text sizes.
     let isSmall: Bool
@@ -43,7 +44,7 @@ struct ChatHeader: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(member.name)
                     .textStyle(.memberName)
-                Text("AI member.\nOn Chapter \(chapter), like you")
+                Text(about)
                     .textStyle(Self.aboutStyle)
                     .fixedSize(horizontal: false, vertical: true)
             }

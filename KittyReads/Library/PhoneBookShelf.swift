@@ -8,6 +8,11 @@ nonisolated struct BookDetails: Codable, Sendable, Equatable {
     let title: String?
     let author: String?
     let chapters: BookChapters
+    /// The chapter rules these were read with. Older saved details are read again.
+    var rules: Int? = currentRules
+
+    /// Goes up when `BookChapters` starts counting differently.
+    static let currentRules = 2
 }
 
 /// Reads a book file's details and its cover picture, as PNG data.
@@ -83,6 +88,13 @@ final class PhoneBookShelf: BookShelf {
         return found.sorted { $0.lastUsed > $1.lastUsed }.map(\.book)
     }
 
+    func remove(_ book: ShelfBook) async throws {
+        // Only the book's file goes. Its details stay, so a club still hears how far
+        // I am, and so do the reading place, the chapters and the chats.
+        guard FileManager.default.fileExists(atPath: book.file.path(percentEncoded: false)) else { return }
+        try FileManager.default.removeItem(at: book.file)
+    }
+
     // MARK: Files
 
     private func fileNames() throws -> [String] {
@@ -94,12 +106,12 @@ final class PhoneBookShelf: BookShelf {
             .sorted()
     }
 
-    /// When the book was last read, or downloaded if it never was.
+    /// When the book was last read or added to the phone, whichever is later.
+    /// So a book that was removed and got again comes first.
     private func lastUsed(id: String, file: URL) async -> Date {
         do {
-            if let read = try await places.savedDate(for: id) { return read }
-            let values = try file.resourceValues(forKeys: [.contentModificationDateKey])
-            return values.contentModificationDate ?? .distantPast
+            let read = try await places.savedDate(for: id) ?? .distantPast
+            return max(read, modified(file) ?? .distantPast)
         } catch {
             Self.log.error("No date for \(id, privacy: .public): \(error)")
             return .distantPast
@@ -168,11 +180,20 @@ final class PhoneBookShelf: BookShelf {
         detailsFolder.appending(path: "\(id).png", directoryHint: .notDirectory)
     }
 
+    /// nil when there is no such file.
+    private func modified(_ file: URL) -> Date? {
+        // A missing file is normal, so there is no error to show.
+        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+        return attributes?[.modificationDate] as? Date
+    }
+
     /// The saved details, or nil when the book can't be read.
     private func details(id: String, file: URL) async -> BookDetails? {
-        // A missing or old saved copy: read the book again.
+        // A missing or old saved copy, or a book got again since: read the book again.
         if let data = try? Data(contentsOf: detailsFile(id)),
-           let saved = try? JSONDecoder().decode(BookDetails.self, from: data) {
+           let saved = try? JSONDecoder().decode(BookDetails.self, from: data),
+           saved.rules == BookDetails.currentRules,
+           (modified(file) ?? .distantPast) <= (modified(detailsFile(id)) ?? .distantPast) {
             return saved
         }
 

@@ -159,6 +159,10 @@ final class ChatModel {
 
     /// `ChapterProgress.reached`. The reader sets it each time it opens the chat.
     var reachedChapter: Int
+    /// `ChapterProgress.spot`, set with `reachedChapter`.
+    var reachedSpot: [String]?
+    /// The chapter open in the reader, set with `reachedChapter`. It is lower after going back.
+    var openChapter: Int?
     /// The book's chapter count, so "Chapter 16 is still closed" is never shown for a 15-chapter book.
     var chapterCount: Int?
     /// Set from the phone's network status.
@@ -226,7 +230,16 @@ final class ChatModel {
 
     /// The greeting shows until the first question.
     var showsGreeting: Bool { entries.isEmpty }
-    var greeting: String { selected.greeting(chapter: reachedChapter) }
+    var greeting: String { selected.greeting(chapter: reachedChapter, wentBack: wentBack) }
+
+    /// Under the member's name in the big header.
+    var about: String {
+        "AI member.\n\(wentBack ? "Read up to" : "On") Chapter \(reachedChapter), like you"
+    }
+
+    /// The reader is on an earlier chapter than the furthest one. The labels then say
+    /// "read up to", so they don't seem to disagree with the reader's "Chapter 1 of 15".
+    private var wentBack: Bool { openChapter.map { $0 < reachedChapter } ?? false }
 
     /// The selected member is looking for an answer, so its picture moves.
     var isThinking: Bool {
@@ -454,6 +467,7 @@ final class ChatModel {
         save()
 
         let reached = reachedChapter
+        let spot = reachedSpot
         let history = history(before: id, of: member)
         request = Task {
             let status: ChatEntry.Status
@@ -463,6 +477,7 @@ final class ChatModel {
                     ReaderQuestion(
                         text: question.question,
                         reachedChapter: reached,
+                        reachedSpot: spot,
                         selectedLine: question.line,
                         history: history,
                         spokenLanguage: question.spokenLanguage,

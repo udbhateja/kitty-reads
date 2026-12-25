@@ -21,6 +21,11 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         let title: String
         /// Where the chapter starts: its file's index in the book's reading order.
         let startFile: Int
+        /// The contents entries inside this chapter's first file, when there are several,
+        /// like Chapters I to X of Pride and Prejudice. They are not chapters of their own,
+        /// so the AI member goes no further than the reader has read (`ChapterProgress.spot`).
+        /// nil for the rest.
+        var parts: [Entry]? = nil
 
         /// The title without "Chapter 2." in front, because the number shows on its own.
         /// "Chapter 2. The Curse of the Baskervilles" gives "The Curse of the Baskervilles".
@@ -29,7 +34,7 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
     }
 
     /// One top-level entry of the book's table of contents.
-    nonisolated struct Entry: Sendable, Equatable {
+    nonisolated struct Entry: Codable, Sendable, Equatable {
         let title: String
         /// The file it points to. A "#fragment" at the end is fine.
         let href: String
@@ -39,6 +44,10 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
     /// The book's own "Contents" page. It shows the names of later chapters, so
     /// the reader leaves it out (agreed with Uday, 25 Dec 2026). The chapter list does its job.
     let hiddenFiles: Set<String>
+    /// Where Chapter 1 starts, such as "h-0.xhtml#chap01", when the title page or
+    /// "Contents" is in the same file, before it. The AI member starts reading there.
+    /// nil when Chapter 1 has its file to itself.
+    let firstChapterHref: String?
     /// The book's files in reading order, without fragments and without `hiddenFiles`.
     /// `Chapter.startFile` counts in this list.
     private let files: [String]
@@ -68,21 +77,36 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         entries.removeAll { Self.isLicense($0.entry) }
 
         // The title page and "Contents" at the start, and every file before them.
+        let contents = entries.prefix(6).lastIndex { Self.isContents($0.entry.title) }
+        let titlePage = entries.first.map { Self.isBookTitle($0.entry.title, bookTitle) } == true ? 0 : nil
         var contentsFile: Int?
-        if let contents = entries.prefix(6).last(where: { Self.isContents($0.entry.title) }) {
-            entries.removeAll { $0.file <= contents.file }
-            contentsFile = contents.file
-        } else if let first = entries.first, Self.isBookTitle(first.entry.title, bookTitle) {
-            entries.removeAll { $0.file <= first.file }
+        var firstChapterHref: String?
+        if let front = contents ?? titlePage {
+            let file = entries[front].file
+            // Some books start the story in that same file: Pride and Prejudice has
+            // Chapters I to X there. A numbered chapter in it stays, with what follows.
+            let story = entries.indices.first {
+                $0 > front && entries[$0].file == file && Self.isNumbered(entries[$0].entry.title)
+            }
+            if let story {
+                firstChapterHref = entries[story].entry.href
+                entries.removeSubrange(..<story)
+            } else {
+                entries.removeAll { $0.file <= file }
+                // "Contents" is left out of the reader only when no chapter is in its file.
+                if contents != nil { contentsFile = file }
+            }
         }
 
         // One chapter per file. An entry that points back to an earlier file is skipped.
         var chapters: [Chapter] = []
         for (entry, file) in entries where file > (chapters.last?.startFile ?? -1) {
+            let inFile = entries.filter { $0.file == file }.map(\.entry)
             chapters.append(Chapter(
                 number: chapters.count + 1,
                 title: entry.title.trimmingCharacters(in: .whitespacesAndNewlines),
-                startFile: file
+                startFile: file,
+                parts: inFile.count > 1 ? inFile : nil
             ))
         }
 
@@ -91,6 +115,8 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
             chapters = files.indices.map { Chapter(number: $0 + 1, title: "", startFile: $0) }
             contentsFile = nil
         }
+
+        self.firstChapterHref = firstChapterHref
 
         // The license only ends the last chapter if it comes after it.
         let lastStart = chapters.last?.startFile ?? 0
@@ -113,7 +139,9 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         shownFiles.remove(at: contentsFile)
         self.files = shownFiles
         self.hiddenFiles = [files[contentsFile]]
-        self.chapters = chapters.map { Chapter(number: $0.number, title: $0.title, startFile: shown($0.startFile)) }
+        self.chapters = chapters.map {
+            Chapter(number: $0.number, title: $0.title, startFile: shown($0.startFile), parts: $0.parts)
+        }
         self.endFile = shown(end)
     }
 
@@ -178,6 +206,17 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         return chapters.last(where: { $0.startFile <= index })?.number ?? 1
     }
 
+    // MARK: Shared files
+
+    /// The file's place among the book's files, when its chapter's file holds several of
+    /// the book's chapters. nil for any other file.
+    func sharedFile(at href: String) -> Int? {
+        guard let index = files.firstIndex(of: Self.file(href)),
+              let number = chapter(at: href), chapters[number - 1].parts != nil
+        else { return nil }
+        return index
+    }
+
     // MARK: Rules
 
     /// The file part of an href, without "#fragment".
@@ -194,6 +233,12 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
 
     private static func isContents(_ title: String) -> Bool {
         ["contents", "table of contents"].contains(plain(title))
+    }
+
+    /// "Chapter I.", "II. The Curse" or just "IV": the title of a numbered chapter.
+    private static func isNumbered(_ title: String) -> Bool {
+        let oneLine = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return name(fromTitle: oneLine) != oneLine || oneLine.wholeMatch(of: #/\d+\.?|(?i:[ivxl]+)\.?/#) != nil
     }
 
     private static func isBookTitle(_ title: String, _ bookTitle: String?) -> Bool {

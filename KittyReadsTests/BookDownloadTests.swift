@@ -18,6 +18,16 @@ struct BookDownloadsTests {
         #expect(downloads.fileURL(for: hound) == nil)
     }
 
+    @Test func aBookRemovedOnHomeCanBeGotAgain() {
+        let downloads = BookDownloads(downloader: FakeBookDownloader(onPhone: [scarlet.id]))
+        downloads.check(FakeBookSearch.sample)
+
+        downloads.removed(scarlet.id)
+
+        #expect(downloads.state(of: scarlet) == .notOnPhone)
+        #expect(downloads.fileURL(for: scarlet) == nil)
+    }
+
     @Test func downloadEndsOnThePhone() async {
         let downloads = BookDownloads(downloader: FakeBookDownloader())
         await downloads.download(hound)

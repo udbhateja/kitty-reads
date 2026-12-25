@@ -78,6 +78,8 @@ final class ReaderModel {
     /// The highest chapter the reader has opened. The AI member and club
     /// may use chapters up to this one, never later ones.
     var reachedChapter: Int { progress.reached }
+    /// How far into the reached chapter the reader has read, when its file holds several.
+    var reachedSpot: [String]? { progress.spot?.starts }
     /// The highest chapter the reader has finished, or 0. The quiz uses only chapters up to this one.
     var finishedChapter: Int { progress.finished }
 
@@ -198,6 +200,16 @@ final class ReaderModel {
         guard let chapters, let ended = chapters.chapterEnded(at: href, bottom: bottom) else { return }
         let before = progress
         progress.finish(ended)
+        save(place: nil, progress: progress != before ? progress : nil)
+    }
+
+    /// The file `href` has been read up to its paragraph `index`; `starts` is how that one
+    /// and the few before it begin. Kept only for a file that holds several chapters.
+    func read(paragraph index: Int, startingWith starts: [String], in href: String) {
+        guard let chapters, let file = chapters.sharedFile(at: href), let chapter = chapters.chapter(at: href) else { return }
+        let before = progress
+        // No file has as many as 100,000 paragraphs, so later files always come after.
+        progress.read(to: ChapterProgress.Spot(order: file * 100_000 + index, starts: starts), in: chapter)
         save(place: nil, progress: progress != before ? progress : nil)
     }
 

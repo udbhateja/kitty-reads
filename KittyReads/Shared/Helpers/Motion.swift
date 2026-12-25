@@ -5,6 +5,9 @@ import SwiftUI
 enum Motion {
     static let askBar = Animation.easeOut(duration: 0.22)
     static let skipMessage = Animation.easeOut(duration: 0.22)
+    /// A book row on Home, sliding into place, and "Remove this book?".
+    static let bookRow = Animation.easeOut(duration: 0.22)
+    static let removeMessage = Animation.easeOut(duration: 0.22)
     static let myMessage = Animation.easeOut(duration: 0.25)
     static let scrollToAnswer = Animation.easeInOut(duration: 0.3)
     /// Member picture tilts while thinking or speaking.
