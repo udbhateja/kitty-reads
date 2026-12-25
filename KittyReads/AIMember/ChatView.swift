@@ -43,12 +43,19 @@ struct ChatView: View {
             messages
                 .padding(.top, hasTornEdge ? -TornEdge.depth : 0)
 
+            if let line = model.quotedLine {
+                QuotedLineStrip(line: line) { model.quotedLine = nil }
+            }
             TypingBar(model: model, isTyping: $isTyping)
         }
         .background(Color.page)
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.load() }
         .task { await network.watch() }
+        .onAppear {
+            // Opened with a selected line: ready to type the question.
+            if model.quotedLine != nil { isTyping = true }
+        }
         .onChange(of: network.isOnline, initial: true) {
             model.isOnline = network.isOnline && !Self.demoOffline
         }
@@ -186,6 +193,37 @@ private struct TypingBar: View {
         }
         // Other line breaks, such as pasted ones, become spaces.
         model.type(text.replacingOccurrences(of: "\n", with: " "))
+    }
+}
+
+/// The line selected in the book, on top of the typing bar until the question is sent.
+/// The X drops it. Long lines stop after three lines.
+private struct QuotedLineStrip: View {
+    let line: BookPassage
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 4) {
+            Text(quoted(line.text))
+                .textStyle(.quote)
+                .lineLimit(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+                .accessibilityLabel("About the line: \(line.text)")
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.bold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove the line")
+        }
+        .foregroundStyle(Color.onYellow)
+        .padding(.leading, Spacing.stripHorizontal)
+        .padding(.trailing, 6)
+        .background(Color.bookYellow)
     }
 }
 

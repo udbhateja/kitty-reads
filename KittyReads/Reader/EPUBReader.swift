@@ -2,6 +2,7 @@ import OSLog
 import ReadiumNavigator
 import ReadiumShared
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
 /// Readium's EPUB view, in the app's look: `bookText` in Atkinson Hyperlegible Next,
@@ -9,6 +10,7 @@ import WebKit
 ///
 /// Tells `onMove` about every new place, after each page turn or scroll, and
 /// `scroll` about how far the page on screen has scrolled, for the header.
+/// Tells `selection` what the reader selected, with the iPhone's own text selection.
 struct EPUBReader: UIViewControllerRepresentable {
     let publication: Publication
     /// Where to open. nil opens at the beginning.
@@ -20,6 +22,7 @@ struct EPUBReader: UIViewControllerRepresentable {
     /// A chapter picked in the chapter list.
     let jump: ChapterJump?
     let scroll: ReaderScroll
+    let selection: LineSelection
     let onMove: (ReadingPlace) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -30,6 +33,7 @@ struct EPUBReader: UIViewControllerRepresentable {
             files: publication.readingOrder.map { ReadiumBookOpener.href($0.url()) },
             chapterStartFiles: chapterStartFiles,
             scroll: scroll,
+            selection: selection,
             onMove: onMove
         )
     }
@@ -39,17 +43,24 @@ struct EPUBReader: UIViewControllerRepresentable {
         let coordinator = context.coordinator
         coordinator.insets = insets
         coordinator.lastJump = jump?.serial
+        coordinator.lastClear = selection.clearRequest
         do {
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
                 initialLocation: start?.readiumLocator,
                 config: EPUBNavigatorViewController.Configuration(
                     preferences: look.preferences,
+                    // The iPhone's own menu over a selection: Copy and Look Up, as drawn.
+                    editingActions: [.copy, .lookup],
                     fontFamilyDeclarations: BookLook.fontDeclarations,
                     readiumCSSRSProperties: CSSRSProperties(pageGutter: CSSPxLength(Spacing.screenEdge))
                 )
             )
             navigator.delegate = coordinator
+            // Selection handles in `blueSmall` (DESIGN.md, Colors). iOS draws the
+            // selection itself, in a pale shade of this color: it ignores CSS `::selection`.
+            navigator.view.tintColor = UIColor(resource: .blueSmall)
+            navigator.view.addGestureRecognizer(coordinator.fingers)
             coordinator.look = look
             coordinator.navigator = navigator
             return navigator
@@ -76,6 +87,15 @@ struct EPUBReader: UIViewControllerRepresentable {
             let link = navigator.publication.readingOrder[jump.file]
             coordinator.watchNewPages()
             Task { @MainActor in _ = await navigator.go(to: link, options: NavigatorGoOptions()) }
+            // A line selected in the old chapter doesn't come along.
+            navigator.clearSelection()
+            coordinator.checkSelection()
+        }
+
+        // The X on the Ask bar, or the line went to the chat.
+        if selection.clearRequest != coordinator.lastClear {
+            coordinator.lastClear = selection.clearRequest
+            navigator.clearSelection()
         }
 
         // Light or dark mode, the iPhone's text size, or "Aa" changed.
@@ -91,14 +111,70 @@ struct EPUBReader: UIViewControllerRepresentable {
         var look: BookLook?
         var insets = ReaderInsets(chapterStart: 0, other: ReaderInsets.gapUnderHeader)
         var lastJump: Int?
+        var lastClear = 0
         weak var navigator: EPUBNavigatorViewController?
+        /// Follows the finger, so the Ask bar waits until it lifts.
+        private(set) lazy var fingers = FingerWatcher { [weak self] isDown in
+            self?.fingerChanged(isDown: isDown)
+        }
 
         private let pages: PageWatcher
+        private let selection: LineSelection
+        private var selectionCheck: Task<Void, Never>?
 
-        init(files: [String], chapterStartFiles: Set<String>, scroll: ReaderScroll, onMove: @escaping (ReadingPlace) -> Void) {
+        init(
+            files: [String],
+            chapterStartFiles: Set<String>,
+            scroll: ReaderScroll,
+            selection: LineSelection,
+            onMove: @escaping (ReadingPlace) -> Void
+        ) {
             self.onMove = onMove
+            self.selection = selection
             pages = PageWatcher(files: files, chapterStartFiles: chapterStartFiles, scroll: scroll)
         }
+
+        // MARK: Selecting a line
+
+        private func fingerChanged(isDown: Bool) {
+            if isDown {
+                selectionCheck?.cancel()
+                selection.fingerDown()
+            } else {
+                selection.fingerUp()
+                checkSelection()
+            }
+        }
+
+        /// Reads the page's selection a moment later. The page reports a new
+        /// selection late, and a cleared one (a tap on the page) not at all.
+        func checkSelection() {
+            selectionCheck?.cancel()
+            selectionCheck = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    return // A finger came down again.
+                }
+                self?.report(self?.navigator?.currentSelection)
+            }
+        }
+
+        private func report(_ found: ReadiumNavigator.Selection?) {
+            selection.changed(
+                to: found?.locator.text.highlight,
+                in: found.map { ReadiumBookOpener.href($0.locator.href) }
+            )
+        }
+
+        /// Readium has a new selection, also while the finger drags. The iPhone's
+        /// own menu (Copy, Look Up) still shows.
+        func navigator(_ navigator: any SelectableNavigator, shouldShowMenuForSelection selection: ReadiumNavigator.Selection) -> Bool {
+            report(selection)
+            return true
+        }
+
+        // MARK: Pages
 
         /// Gives each page its room at the top, and follows the one on screen.
         func updatePages() {
@@ -142,6 +218,61 @@ struct EPUBReader: UIViewControllerRepresentable {
 
         /// Readium's errors here are about copying protected text. Our books are never protected.
         func navigator(_ navigator: any Navigator, presentError error: NavigatorError) {}
+    }
+}
+
+/// Follows fingers on the page without getting in the way: it never wins,
+/// and it never stops another gesture, like text selection or scrolling.
+final class FingerWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private let onChange: (_ isDown: Bool) -> Void
+    private var fingers = 0
+
+    init(onChange: @escaping (_ isDown: Bool) -> Void) {
+        self.onChange = onChange
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if fingers == 0 { onChange(true) }
+        fingers += touches.count
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        lifted(touches.count)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        lifted(touches.count)
+    }
+
+    private func lifted(_ count: Int) {
+        fingers = max(0, fingers - count)
+        guard fingers == 0 else { return }
+        onChange(false)
+        // Ready for the next touch.
+        state = .failed
+    }
+
+    override func reset() {
+        super.reset()
+        if fingers > 0 {
+            fingers = 0
+            onChange(false)
+        }
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
     }
 }
 

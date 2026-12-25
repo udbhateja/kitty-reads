@@ -251,7 +251,7 @@ private struct HugStack: Layout {
 }
 
 /// Puts the book's words in curly quotes, unless they already have them.
-private func quoted(_ text: String) -> String {
+func quoted(_ text: String) -> String {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let first = trimmed.first, !"“\"‘'".contains(first) else { return trimmed }
     return "“\(trimmed)”"

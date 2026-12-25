@@ -37,7 +37,7 @@ struct ReaderView: View {
             }
     }
 
-    /// Opens the AI member chat. Ticket 3.3 passes the line the reader selected.
+    /// Opens the AI member chat, with the line the reader selected, if any.
     private func openChat(about line: BookPassage? = nil) {
         let chat = chat ?? ChatModel(
             book: model.book,
@@ -83,7 +83,7 @@ struct ReaderView: View {
                 scroll: scroll,
                 onBack: { dismiss() },
                 onChapters: { showsChapters = true },
-                onAsk: { openChat() }
+                onAsk: { openChat(about: $0) }
             )
         }
     }
@@ -115,7 +115,31 @@ private struct ReadingScreen: View {
     let scroll: ReaderScroll
     let onBack: () -> Void
     let onChapters: () -> Void
-    let onAsk: () -> Void
+    /// "Ask", or "Ask about this line" with the selected line.
+    let onAsk: (BookPassage?) -> Void
+
+    @State private var selection: LineSelection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(
+        model: ReaderModel,
+        book: OpenedBook,
+        start: ReadingPlace?,
+        scroll: ReaderScroll,
+        onBack: @escaping () -> Void,
+        onChapters: @escaping () -> Void,
+        onAsk: @escaping (BookPassage?) -> Void
+    ) {
+        self.model = model
+        self.book = book
+        self.start = start
+        self.scroll = scroll
+        self.onBack = onBack
+        self.onChapters = onChapters
+        self.onAsk = onAsk
+        let chapters = book.chapters
+        _selection = State(initialValue: LineSelection { chapters.chapter(at: $0) })
+    }
 
     /// Measured from the header, so the page leaves the right room with any text size.
     @State private var bigHeight: CGFloat = 0
@@ -142,7 +166,8 @@ private struct ReadingScreen: View {
                         insets: insets,
                         textSize: model.textSize,
                         jump: model.jump,
-                        scroll: scroll
+                        scroll: scroll,
+                        selection: selection
                     ) { place in
                         model.moved(to: place)
                     }
@@ -152,7 +177,7 @@ private struct ReadingScreen: View {
                 }
 
                 if scroll.pageShown {
-                    ReaderBottomRow(model: model, onChapters: onChapters, onAsk: onAsk)
+                    bottom
                 }
             }
 
@@ -176,6 +201,28 @@ private struct ReadingScreen: View {
                 OpeningScreen(model: model, onBack: onBack)
             }
         }
+    }
+
+    /// The bottom row, or "Ask about this line" while a line is selected and the finger is up.
+    /// The Ask bar is taller, and sits over the page a little, so the book's text never moves.
+    private var bottom: some View {
+        let member = AIMember.members(count: model.aiMemberCount)[0]
+        let showsAskBar = selection.showsAskBar
+        return ReaderBottomRow(model: model, onChapters: onChapters) { onAsk(nil) }
+            .opacity(showsAskBar ? 0 : 1)
+            .accessibilityHidden(showsAskBar)
+            .overlay(alignment: .bottom) {
+                if let line = selection.line, showsAskBar {
+                    AskLineBar(member: member) {
+                        onAsk(line)
+                        selection.clear()
+                    } onClear: {
+                        selection.clear()
+                    }
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                }
+            }
+            .motion(Motion.askBar, value: showsAskBar)
     }
 }
 
