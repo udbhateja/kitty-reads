@@ -16,6 +16,9 @@ nonisolated enum ServerLimits {
     static let historyText = 2000
     /// One passage, and the selected line.
     static let passage = 2500
+    /// The longest line translate-line takes: `LIMITS.translate_line.characters` in
+    /// `_shared/server.ts`. Sarvam charges by the character.
+    static let translateLine = 300
     /// How many passages ask takes.
     static let passages = 10
     /// `MAX_VOICE_TEXT`: the longest reply the voice reads (SPEC.md: spoken replies up to 1,000 characters).

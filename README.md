@@ -33,6 +33,7 @@ The app never calls Sarvam directly. Our Supabase Edge Functions in [`supabase/f
 | Sarvam 105B (`sarvam-105b-conversations`) | Find the question's language and prepare the book search | `translate-question` |
 | Sarvam 105B | Answer from the book | `ask` |
 | Sarvam 105B | Make the quiz | `make-quiz` |
+| Sarvam Translate (`mayura:v1`) | Put a picked line into your language | `translate-line` |
 | Saaras (`saaras:v4`) | Speech to text | `hear-question` |
 | Bulbul (`bulbul:v3`) | Text to speech | `speak-answer` |
 
@@ -74,5 +75,6 @@ Sarvam credits are shared, so the server has daily limits. They reset at midnigh
 | AI questions (making a quiz counts as one) | 50 | 250 |
 | Questions asked by voice | 50 | 250 |
 | Answers read aloud | 50 | 100 |
+| Lines translated (up to 300 characters each) | 30 | 150 |
 
 To change them, edit `LIMITS` in [`supabase/functions/_shared/server.ts`](supabase/functions/_shared/server.ts) and deploy the functions again.

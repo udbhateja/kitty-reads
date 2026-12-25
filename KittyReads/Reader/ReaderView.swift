@@ -145,7 +145,10 @@ private struct ReadingScreen: View {
     let onAsk: (BookPassage?) -> Void
 
     @State private var selection: LineSelection
+    /// The picked line's translation, while it is on screen.
+    @State private var translation: LineTranslation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.lineTranslator) private var lineTranslator
 
     init(
         model: ReaderModel,
@@ -258,6 +261,13 @@ private struct ReadingScreen: View {
             }
         }
         .motion(Motion.skipMessage, value: model.linkOffer)
+        .overlay {
+            if let translation {
+                LineTranslationView(model: translation) { self.translation = nil }
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+            }
+        }
+        .motion(Motion.skipMessage, value: translation != nil)
     }
 
     /// The bottom row, or "Ask about this line" while a line is selected and the finger is up.
@@ -272,6 +282,13 @@ private struct ReadingScreen: View {
                 if let line = selection.line, showsAskBar {
                     AskLineBar(member: member) {
                         onAsk(line)
+                        selection.clear()
+                    } onTranslate: {
+                        translation = LineTranslation(
+                            line: line,
+                            reachedChapter: model.reachedChapter,
+                            translator: lineTranslator
+                        )
                         selection.clear()
                     } onClear: {
                         selection.clear()

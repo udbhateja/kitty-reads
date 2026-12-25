@@ -3,12 +3,16 @@
 // Daily limits: `user` is for one person, `app` is for everyone together.
 // To change them, edit here and deploy all the functions again.
 // Raise the `app` numbers before we submit.
-const LIMITS = {
+export const LIMITS = {
   translate: { user: 50, app: 250 },
   ask: { user: 50, app: 250 },
   hear: { user: 50, app: 250 },
   speak: { user: 50, app: 100 }, // Lower, because reading aloud costs the most.
   recap: { user: 1, app: 5 }, // A meeting recap costs the most: ₹0.59 a minute of audio.
+  // A picked line, put into the reader's language. `characters` is the longest line, the same
+  // number as the app's `ServerLimits.translateLine`. Sarvam charges ₹2 per 1,000 characters,
+  // so the worst day is app x characters: about ₹90. Keep it under ₹100.
+  translate_line: { user: 30, app: 150, characters: 300 },
 };
 
 /** An error the app can read: { "error": code }. */

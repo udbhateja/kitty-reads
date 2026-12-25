@@ -10,6 +10,7 @@ struct RootView: View {
     @State private var answers = LanguageNotingAnswerService(base: AppAnswerService.make())
     @State private var voices = AppVoice.makeService()
     @State private var quizzes = AppQuizService.make()
+    @State private var lineTranslator = AppLineTranslator.make()
 
     init() {
         let home = AppHome.make()
@@ -37,6 +38,7 @@ struct RootView: View {
         .environment(\.answerService, answers)
         .environment(\.voiceService, voices)
         .environment(\.quizService, quizzes)
+        .environment(\.lineTranslator, lineTranslator)
         .task { await homeModel.watchNetwork() }
         .task { await membership.watch() }
         // A parent said yes after the reader left the paywall.

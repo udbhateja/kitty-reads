@@ -15,6 +15,23 @@ nonisolated enum AILanguage: String, Codable, CaseIterable, Sendable {
     case punjabi = "pa-IN"
     case odia = "od-IN"
 
+    /// The name in English, like the rest of the app's words.
+    var name: String {
+        switch self {
+        case .english: "English"
+        case .hindi: "Hindi"
+        case .bengali: "Bengali"
+        case .tamil: "Tamil"
+        case .telugu: "Telugu"
+        case .kannada: "Kannada"
+        case .malayalam: "Malayalam"
+        case .marathi: "Marathi"
+        case .gujarati: "Gujarati"
+        case .punjabi: "Punjabi"
+        case .odia: "Odia"
+        }
+    }
+
     /// The Unicode block of the language's own letters. Nil for English.
     var ownLetters: ClosedRange<UInt32>? {
         switch self {
