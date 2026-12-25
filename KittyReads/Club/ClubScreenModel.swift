@@ -8,7 +8,7 @@ import Observation
 @MainActor
 @Observable
 final class ClubScreenModel {
-    enum Tab: Hashable { case chat, members }
+    enum Tab: Hashable { case chat, members, recaps }
 
     /// The club opens on "Chat".
     var tab: Tab = .chat
@@ -22,6 +22,8 @@ final class ClubScreenModel {
     /// The server takes messages up to 2,000 letters.
     static let messageLimit = 2000
     let room: ClubRoom
+    /// The third tab: the club's meeting recaps (ticket 7.2).
+    let recaps: RecapsModel
     /// The same downloads as Find a book, so Home sees a book that finished here.
     let downloads: BookDownloads
     /// The book block at the top of the chat. It shows when the club opens without
@@ -38,8 +40,10 @@ final class ClubScreenModel {
     private let places: any ReadingPlaces
     private let network: any NetworkStatus
 
-    init(room: ClubRoom, downloads: BookDownloads, places: any ReadingPlaces, network: any NetworkStatus) {
+    init(room: ClubRoom, downloads: BookDownloads, places: any ReadingPlaces, network: any NetworkStatus,
+         recaps: RecapsModel? = nil) {
         self.room = room
+        self.recaps = recaps ?? AppRecaps.model(room: room, network: network)
         self.downloads = downloads
         self.places = places
         self.network = network

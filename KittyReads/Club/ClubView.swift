@@ -15,17 +15,37 @@ struct ClubView: View {
     var body: some View {
         VStack(spacing: 0) {
             StraightHeader(title: model.club.name, subtitle: model.club.bookTitle) { dismiss() }
-            WordTabs(tabs: [.init(.chat, "Chat"), .init(.members, "Members")], selected: $model.tab)
+            WordTabs(tabs: [.init(.chat, "Chat"), .init(.members, "Members"), .init(.recaps, "Recaps")],
+                     selected: $model.tab)
 
             switch model.tab {
             case .chat:
                 ClubChatView(model: model) { reading = model.readerBook }
             case .members:
                 ClubMembersView(model: model)
+            case .recaps:
+                RecapsTabView(model: model.recaps)
             }
         }
         .background(Color.page)
         .toolbar(.hidden, for: .navigationBar)
+        // The agree message and the recap warning cover the record bar and the header.
+        .overlay {
+            if model.tab == .recaps, model.recaps.message != nil {
+                RecapsMessageView(model: model.recaps)
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .motion(Motion.removeMessage, value: model.recaps.message)
+        .navigationDestination(item: Bindable(model.recaps).opened) { destination in
+            switch destination {
+            case .meeting(let meeting):
+                MeetingView(model: meeting)
+            case .recap(let recap):
+                RecapScreen(recap: recap, room: model.room) { model.recaps.opened = nil }
+                    .toolbar(.hidden, for: .navigationBar)
+            }
+        }
         // Stops when the screen goes away, and starts again when it comes back.
         .task { await model.open() }
         .navigationDestination(item: $reading) { book in
