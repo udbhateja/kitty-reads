@@ -42,6 +42,8 @@ private struct PaywallScreen: View {
             .padding(.top, -TornEdge.depth)
 
             PaywallButtons(model: model, onNotNow: onNotNow)
+                // With very large text the buttons grow, so their words never get cut.
+                .fixedSize(horizontal: false, vertical: true)
         }
         .background(Color.page)
         // Loads the prices when the paywall opens, and again when the internet comes back.
