@@ -1,0 +1,131 @@
+import Foundation
+
+// The club data, as the server sends it. Column names are in snake_case.
+// See supabase/migrations for the tables and who can see what.
+
+/// A book club. Every club reads one free book.
+nonisolated struct Club: Codable, Sendable, Hashable, Identifiable {
+    let id: UUID
+    let name: String
+    /// 6 letters and numbers, without I, O, 0 and 1.
+    let inviteCode: String
+    let bookTitle: String
+    /// Empty only for an imported book. Clubs use free books for now.
+    let gutenbergID: Int?
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case inviteCode = "invite_code"
+        case bookTitle = "book_title"
+        case gutenbergID = "gutenberg_id"
+        case createdAt = "created_at"
+    }
+}
+
+/// A person in a club, and where they are in the book.
+nonisolated struct ClubMember: Codable, Sendable, Hashable, Identifiable {
+    let userID: UUID
+    var name: String
+    var currentChapter: Int
+    /// How far into the current chapter: 0 is the start, 1 is the end.
+    var chapterProgress: Double
+    let joinedAt: Date
+
+    var id: UUID { userID }
+}
+
+/// One chat message. It comes from a person or from an AI member, never both.
+nonisolated struct ClubMessage: Codable, Sendable, Hashable, Identifiable {
+    let id: Int64
+    let clubID: UUID
+    /// The friend who wrote it. Empty for an AI member's answer.
+    let senderID: UUID?
+    /// Which AI member answered: 1, 2 or 3. Empty for a friend's message.
+    let aiMember: Int?
+    let body: String
+    /// The chapter the message is about. Readers before it can't see it,
+    /// unless it is for everyone. An AI answer carries the chapter of the friend who asked.
+    let chapter: Int
+    /// Sent to "Everyone": the whole club can read it, whatever their chapter.
+    let forEveryone: Bool
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, body, chapter
+        case clubID = "club_id"
+        case senderID = "sender_id"
+        case aiMember = "ai_member"
+        case forEveryone = "for_everyone"
+        case createdAt = "created_at"
+    }
+}
+
+/// A message from a chapter I haven't reached: who wrote it and its chapter,
+/// never its words. The chat shows it as a placeholder line.
+/// `id` is the message's own id, so it turns into the real message when I get there.
+nonisolated struct HiddenMessage: Codable, Sendable, Hashable, Identifiable {
+    let id: Int64
+    let clubID: UUID
+    /// The friend who wrote it. Empty for an AI member's answer.
+    let senderID: UUID?
+    /// Which AI member answered: 1, 2 or 3. Empty for a friend's message.
+    let aiMember: Int?
+    let chapter: Int
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, chapter
+        case clubID = "club_id"
+        case senderID = "sender_id"
+        case aiMember = "ai_member"
+        case createdAt = "created_at"
+    }
+}
+
+/// One line in the chat: a message, or a placeholder for a hidden one.
+nonisolated enum ChatItem: Sendable, Hashable, Identifiable {
+    case message(ClubMessage)
+    case hidden(HiddenMessage)
+
+    var id: Int64 {
+        switch self {
+        case .message(let message): message.id
+        case .hidden(let hidden): hidden.id
+        }
+    }
+}
+
+/// Who can read a message. The "Send to" row in the club chat.
+nonisolated enum SendTo: Sendable, Hashable {
+    /// Readers on my chapter or later. The default, and the pick after every message.
+    case myChapter
+    /// Everyone in the club. The message keeps my chapter, but nobody's chat hides it.
+    case everyone
+}
+
+/// Something that changed in a club while its chat is open.
+nonisolated enum ClubChange: Sendable {
+    /// Live again, after opening or after the internet came back.
+    /// Load the members and messages again, to catch up.
+    case connected
+    /// A new message I am allowed to see.
+    case message(ClubMessage)
+    /// A new message from a chapter I haven't reached, without its words.
+    case hiddenMessage(HiddenMessage)
+    /// A friend moved on in the book.
+    case progress(userID: UUID, chapter: Int, chapterProgress: Double)
+    /// Someone joined. Load the members again to get their name.
+    case memberJoined
+}
+
+/// Errors that only the club screens show.
+nonisolated enum ClubError: LocalizedError, Equatable {
+    case noClubWithCode(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noClubWithCode(let code): "No club has the code “\(code)”."
+        }
+    }
+}
