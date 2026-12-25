@@ -292,7 +292,8 @@ final class ClubRoom {
             members = saved.members
             messages = saved.messages
             hiddenMessages = saved.hiddenMessages
-            if let me = saved.members.first(where: { $0.userID == myUserID }) {
+            // A place set since the screen opened is newer than the saved copy.
+            if placeEdits == 0, let me = saved.members.first(where: { $0.userID == myUserID }) {
                 myChapter = me.currentChapter
                 myProgress = me.chapterProgress
                 sentProgress = me.chapterProgress

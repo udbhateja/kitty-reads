@@ -52,11 +52,22 @@ struct HomeView: View {
             case .findBook:
                 FindBookView(model: findModel)
             case .book(let book):
-                ReaderView(book: book)
+                // The skip message says "and your club" for a club's book.
+                ReaderView(model: ReaderModel(book: book, inClub: model.clubs.hasClub(readingBook: book.id)))
             case .club(let club):
-                ClubStandInView(title: club.name, subtitle: club.bookTitle, message: "Club chat is coming soon.")
+                ClubView(model: ClubScreenModel(
+                    room: model.clubs.room(for: club),
+                    downloads: findModel.downloads,
+                    places: PhoneBookShelf(),
+                    network: model.network
+                ))
             case .startOrJoin:
-                ClubStandInView(title: "Start or join", message: "Starting and joining clubs is coming soon.")
+                StartOrJoinView(
+                    model: StartOrJoinModel(clubs: model.clubs, shelf: PhoneBookShelf(), network: model.network),
+                    findModel: findModel,
+                    // The new club opens in place of "Start or join", so back goes to Home.
+                    onOpen: { opened = .club($0) }
+                )
             }
         }
     }

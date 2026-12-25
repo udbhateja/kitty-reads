@@ -13,8 +13,9 @@ final class HomeModel {
     /// "My clubs".
     let clubs: MyClubs
 
+    /// Also used by the club screens for their "No internet" strips.
+    let network: any NetworkStatus
     private let shelf: any BookShelf
-    private let network: any NetworkStatus
 
     private static let log = Logger(subsystem: "app.kittyreads.bookclub", category: "Home")
 

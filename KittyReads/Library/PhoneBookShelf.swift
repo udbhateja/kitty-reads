@@ -194,3 +194,44 @@ final class PhoneBookShelf: BookShelf {
         return read.details
     }
 }
+
+/// The furthest place I reached in a book: the chapter, and how far into it.
+nonisolated struct FurthestPlace: Sendable, Equatable {
+    let chapter: Int
+    /// 0 is the chapter's start, 1 its end.
+    let progress: Double
+}
+
+/// Where I am in a book, as the reader saved it on the phone.
+/// A club sends this to my friends.
+protocol ReadingPlaces {
+    /// nil when the book was never opened on this phone.
+    /// - Parameter id: the reader's book ID, such as "gutenberg-2852".
+    func furthestPlace(inBook id: String) async -> FurthestPlace?
+}
+
+extension PhoneBookShelf: ReadingPlaces {
+    /// The furthest chapter is the one the reader reached, even after going back.
+    /// How far into it is known only while that chapter is the one open;
+    /// after going back it counts from the chapter's start.
+    func furthestPlace(inBook id: String) async -> FurthestPlace? {
+        let saved: ChapterProgress?
+        do {
+            saved = try await chapterStore.progress(for: id)
+        } catch {
+            Self.log.error("Chapter progress for \(id, privacy: .public) can't be read: \(error)")
+            return nil
+        }
+        guard let saved else { return nil }
+
+        let file = booksFolder.appending(path: "\(id).epub", directoryHint: .notDirectory)
+        var fraction = 0.0
+        if saved.open == saved.reached,
+           let chapters = await details(id: id, file: file)?.chapters,
+           let place = await place(id: id),
+           chapters.chapter(at: place.href) == saved.reached {
+            fraction = chapters.fraction(at: place.href, progression: place.progression ?? 0)
+        }
+        return FurthestPlace(chapter: saved.reached, progress: fraction)
+    }
+}

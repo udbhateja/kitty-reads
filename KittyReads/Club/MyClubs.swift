@@ -67,6 +67,20 @@ final class MyClubs {
         return club
     }
 
+    /// True when one of my clubs reads this book.
+    /// - Parameter bookID: the reader's ID, such as "gutenberg-2852".
+    func hasClub(readingBook bookID: String) -> Bool {
+        clubs.contains { club in club.gutenbergID.map(ClubScreenModel.readerID(of:)) == bookID }
+    }
+
+    /// One club's chat and members, for the club screen.
+    /// The app shows clubs only after login, so the reader is signed in. If not,
+    /// a made-up ID keeps the screen working: it shows the saved chat, and the
+    /// server refuses anything else.
+    func room(for club: Club) -> ClubRoom {
+        ClubRoom(club: club, myUserID: service.currentUserID ?? UUID(), service: service, cache: cache)
+    }
+
     /// For sign out: forget the clubs here and on the phone.
     func clear() async {
         clubs = []

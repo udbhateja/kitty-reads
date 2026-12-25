@@ -14,6 +14,10 @@ nonisolated final class SupabaseClubService: ClubService {
         self.client = client
     }
 
+    var currentUserID: UUID? {
+        client.auth.currentUser?.id
+    }
+
     func myClubs() async throws -> [Club] {
         try await run {
             // The access rules return only my clubs.

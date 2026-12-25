@@ -7,6 +7,8 @@ struct KittyReadsApp: App {
             #if DEBUG
             if ChatDemo.opensChatScreen {
                 ChatScreenDemo()
+            } else if HomeDemo.skipsLogin {
+                RootView()
             } else {
                 LoginGate(auth: SupabaseBackend.app) {
                     RootView()

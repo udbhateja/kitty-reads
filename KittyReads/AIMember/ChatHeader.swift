@@ -158,7 +158,7 @@ private struct MemberTab: View {
                 }
                 .overlay(alignment: .bottom) {
                     if isSelected {
-                        Triangle().fill(Color.page).frame(width: 28, height: 11)
+                        TabTriangle().fill(Color.page).frame(width: 28, height: 11)
                     }
                 }
                 .contentShape(Rectangle())
@@ -201,7 +201,7 @@ private struct MemberTab: View {
 }
 
 /// The small `page` triangle under the selected tab.
-private nonisolated struct Triangle: Shape {
+nonisolated struct TabTriangle: Shape {
     func path(in rect: CGRect) -> Path {
         Path { path in
             path.move(to: CGPoint(x: rect.minX, y: rect.maxY))

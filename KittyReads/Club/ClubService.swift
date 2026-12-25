@@ -8,6 +8,9 @@ import Foundation
 ///
 /// Errors are `AppError` (for example `.noInternet`), or `ClubError`.
 nonisolated protocol ClubService: Sendable {
+    /// The signed-in reader, or nil when nobody is signed in.
+    var currentUserID: UUID? { get }
+
     /// The clubs I am in, newest first.
     func myClubs() async throws -> [Club]
 

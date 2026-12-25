@@ -48,6 +48,36 @@ private func place(_ href: String, progression: Double) -> ReadingPlace {
 }
 
 struct BookShelfTests {
+    @Test func theClubGetsTheFurthestChapterAndHowFarIntoIt() async throws {
+        let phone = Phone()
+        try phone.add("gutenberg-1", downloaded: .now)
+        try await phone.chapters.save(ChapterProgress(reached: 2, open: 2), for: "gutenberg-1")
+        try await phone.places.save(place("ch2.xhtml", progression: 0.4), for: "gutenberg-1")
+
+        let found = try #require(await phone.shelf(FakeDetailsReader()).furthestPlace(inBook: "gutenberg-1"))
+
+        #expect(found.chapter == 2)
+        #expect(abs(found.progress - 0.4) < 0.0001)
+    }
+
+    @Test func goingBackStillGivesTheClubTheFurthestChapter() async throws {
+        let phone = Phone()
+        try phone.add("gutenberg-1", downloaded: .now)
+        try await phone.chapters.save(ChapterProgress(reached: 3, open: 1), for: "gutenberg-1")
+        try await phone.places.save(place("ch1.xhtml", progression: 0.7), for: "gutenberg-1")
+
+        let found = try #require(await phone.shelf(FakeDetailsReader()).furthestPlace(inBook: "gutenberg-1"))
+
+        #expect(found == FurthestPlace(chapter: 3, progress: 0))
+    }
+
+    @Test func aBookNeverOpenedGivesTheClubNothing() async throws {
+        let phone = Phone()
+        try phone.add("gutenberg-1", downloaded: .now)
+
+        #expect(await phone.shelf(FakeDetailsReader()).furthestPlace(inBook: "gutenberg-1") == nil)
+    }
+
     @Test func noBooksFolderMeansAnEmptyShelf() async throws {
         let shelf = Phone().shelf(FakeDetailsReader())
         #expect(try await shelf.books().isEmpty)
