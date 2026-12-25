@@ -81,7 +81,7 @@ nonisolated struct PassageFinder: Sendable {
     ///   - reachedChapter: the highest chapter the reader has opened. Skipping ahead
     ///     unlocks every chapter before it (SPEC.md, Decisions).
     ///   - spot: how far the reader is in `reachedChapter`, when its file holds several
-    ///     chapters (`ChapterProgress.spot`). Without it, nothing of that file comes out.
+    ///     chapters (`ChapterProgress.spot`). Without it, only that chapter's opening comes out.
     ///   - line: the line the reader selected. The passage it comes from is always one of them,
     ///     so the AI member sees the line in its place. Left out if it is after `reachedChapter`.
     /// - Returns: up to `limit` passages, and never more than the server takes.
@@ -132,10 +132,44 @@ nonisolated struct PassageFinder: Sendable {
     // MARK: - The reader's place
 
     /// Every chapter before the reached one, and that one. Where its file holds several
-    /// chapters, only as far as the paragraph `spot` is in.
+    /// chapters, only as far as the paragraph `spot` is in, or its opening when `spot` finds nothing.
     private func reached(_ chapter: Int, spot: [String]?) -> [Piece] {
         guard let text = shared[chapter] else { return pieces.filter { $0.chapter <= chapter } }
-        return pieces.filter { $0.chapter < chapter } + Self.pieces(of: Self.read(text, to: spot), chapter: chapter)
+        let read = Self.read(text, to: spot)
+        let known = read.isEmpty ? Self.opening(of: text) : read
+        return pieces.filter { $0.chapter < chapter } + Self.pieces(of: known, chapter: chapter)
+    }
+
+    /// How much of a chapter's first paragraph counts as read when the page can't tell more:
+    /// about what the first screen of a small iPhone shows under the chapter's header.
+    /// Whichever is reached first. Lower these to send less.
+    static let openingLength = 500
+    static let openingSentences = 3
+
+    /// False when not one passage is open to the AI member at `reachedChapter` and `spot`.
+    /// Then asking can only get "the book doesn't tell", so the app doesn't ask.
+    func knowsSomething(reachedChapter: Int, spot: [String]? = nil) -> Bool {
+        reachedChapter >= 1 && !reached(reachedChapter, spot: spot).isEmpty
+    }
+
+    /// The first sentences of the chapter's first paragraph, up to `openingSentences`
+    /// and `openingLength`, cut at a sentence end, and always the first one. Right after a jump, one long paragraph can fill the screen, so no
+    /// paragraph is finished and the page gives no spot. The reader is looking at the
+    /// chapter's start, so its first lines can't spoil anything. The rest of that paragraph
+    /// is not counted: the reader may not have read it yet (ticket 4.11).
+    ///
+    /// Short lines before it, like a picture's caption or "[Copyright 1894 by George Allen.]",
+    /// are passed over, as the page passes them over too (`EPUBReader.readingScript`).
+    private static func opening(of text: String) -> String {
+        let all = paragraphs(in: text)
+        guard let first = all.first(where: { letters($0).count >= 40 }) ?? all.first else { return "" }
+        var opening = ""
+        for sentence in sentences(in: first).prefix(openingSentences) {
+            let longer = opening.isEmpty ? sentence : opening + " " + sentence
+            if !opening.isEmpty, longer.utf16Length > openingLength { break }
+            opening = longer
+        }
+        return opening.prefix(utf16: maxLength)
     }
 
     /// The paragraphs up to the last one that begins as one in `spot` does. Nothing when none does.

@@ -106,6 +106,12 @@ nonisolated struct ServerAnswerService: AnswerService {
                 : nil
         }
 
+        // With no text at all from where the reader is, the AI member could only say the book
+        // doesn't tell. The app says why instead, and uses none of the day's AI questions.
+        guard selectedLine != nil || book.passages.knowsSomething(reachedChapter: reached, spot: question.reachedSpot) else {
+            throw AppError.nothingReadYet
+        }
+
         let translated = try await server.call(
             "translate-question",
             body: TranslateRequest(

@@ -73,15 +73,16 @@ struct PassageFinderTests {
 
     @Test(arguments: [
         (1, nil, 1),
-        (2, nil, 1),
+        // With no spot, the chapter's opening counts (ticket 4.11): here its first paragraph.
+        (2, nil, 2),
         (2, ["thenthestickturnedtobasalt"], 2),
         (2, ["thenthestickturnedtocobalt", "thenthestickturnedtobasalt"], 3),
         (2, ["thenthestickturnedtodahlia"], 4),
         // A printer's note isn't in the text, so the paragraph before it counts.
         (2, ["chiswickpress", "thenthestickturnedtobasalt"], 2),
-        (2, ["nowhereinthebook"], 1),
+        (2, ["nowhereinthebook"], 2),
         // Only the start of a paragraph counts, not the same words inside one.
-        (2, ["stickturnedtodahlia"], 1),
+        (2, ["stickturnedtodahlia"], 2),
     ] as [(Int, [String]?, Int)])
     func nothingPastTheReadersSpotIsReturned(reached: Int, spot: [String]?, allowed: Int) {
         let words = ["amber", "basalt", "cobalt", "dahlia"]
@@ -92,6 +93,92 @@ struct PassageFinderTests {
             let text = passages.map(\.text).joined(separator: " ")
             #expect(words.filter { text.contains($0) } == Array(words.prefix(allowed)))
         }
+    }
+
+    // MARK: Right after a chapter jump (ticket 4.11)
+
+    /// A file of several chapters whose first paragraph is long: it fills a small screen
+    /// and runs past its bottom, so the page finds no finished paragraph.
+    private static let longOpening: [ChapterText] = {
+        let first = (1...12).map { "Sentence \($0) of the long opening tells of the hall." }
+        let second = "The next paragraph says the letter was from Wickham."
+        return [ChapterText(chapter: 1, holdsSeveral: true, text: [
+            first.joined(separator: " "),
+            second,
+        ].joined(separator: "\n\n"))]
+    }()
+
+    @Test func jumpIntoTheFirstFileStillGetsItsOpening() {
+        let finder = PassageFinder(chapters: Self.longOpening)
+        for passages in [
+            finder.best(for: "Who is in the hall?", reachedChapter: 1),
+            finder.overview(reachedChapter: 1),
+        ] {
+            let text = passages.map(\.text).joined(separator: " ")
+            #expect(text.contains("Sentence 1 of the long opening"))
+            #expect(passages.allSatisfy { $0.chapter == 1 })
+        }
+    }
+
+    @Test func onlyTheOpeningOfAHalfReadParagraphCounts() {
+        let finder = PassageFinder(chapters: Self.longOpening)
+        let text = finder.overview(reachedChapter: 1).map(\.text).joined(separator: " ")
+        // The first sentences, up to the first screen's worth.
+        #expect(text.contains("Sentence 1 of"))
+        #expect(text.utf16.count <= PassageFinder.openingLength)
+    }
+
+    /// Nothing past the cut is ever sent, whatever is asked: not the rest of the first
+    /// paragraph, and not the paragraph after it.
+    @Test(arguments: ["Wickham letter", "Sentence 4 of the long opening", "hall", "What happens next?", ""])
+    func nothingPastTheOpeningIsEverSent(query: String) {
+        let finder = PassageFinder(chapters: Self.longOpening)
+        let cut = PassageFinder.openingSentences
+        for passages in [
+            finder.best(for: query, reachedChapter: 1, limit: 10),
+            finder.overview(reachedChapter: 1, limit: 10),
+        ] {
+            let text = passages.map(\.text).joined(separator: " ")
+            #expect(text.utf16.count <= PassageFinder.openingLength)
+            for later in (cut + 1)...12 {
+                #expect(!text.contains("Sentence \(later) of"), "Sentence \(later) came back for “\(query)”")
+            }
+            #expect(!text.contains("Wickham"))
+        }
+    }
+
+    @Test func theAIMemberKnowsSomethingOnlyWhenAPassageIsOpen() {
+        #expect(PassageFinder(chapters: Self.longOpening).knowsSomething(reachedChapter: 1))
+        #expect(Self.shared.knowsSomething(reachedChapter: 2))
+        #expect(!PassageFinder(chapters: Self.longOpening).knowsSomething(reachedChapter: 0))
+        // A shared file with no text the AI member can use.
+        #expect(!PassageFinder(chapters: [ChapterText(chapter: 1, holdsSeveral: true, text: "")]).knowsSomething(reachedChapter: 1))
+    }
+
+    @Test func aFoundSpotStillReadsFurtherThanTheOpening() {
+        let finder = PassageFinder(chapters: Self.longOpening)
+        let spot = [PassageFinder.letters("The next paragraph says the letter was from Wickham.")]
+        let text = finder.overview(reachedChapter: 1, spot: spot, limit: 10).map(\.text).joined(separator: " ")
+        #expect(text.contains("Sentence 12 of"))
+        #expect(text.contains("Wickham"))
+    }
+
+    /// Like Pride and Prejudice's files: a picture's caption and a copyright line come first.
+    @Test func captionsBeforeTheOpeningArePassedOver() {
+        let finder = PassageFinder(chapters: [ChapterText(chapter: 1, holdsSeveral: true, text: [
+            "“I have not an instant to lose”",
+            "[Copyright 1894 by George Allen.]",
+            "Jane wrote that the whole party had left the hall at dawn. Nobody knew why.",
+            "The second paragraph tells of the dahlia.",
+        ].joined(separator: "\n\n"))])
+        let text = finder.overview(reachedChapter: 1).map(\.text).joined(separator: " ")
+        #expect(text == "Jane wrote that the whole party had left the hall at dawn. Nobody knew why.")
+    }
+
+    @Test func aChapterOfOnlyShortLinesOpensWithItsFirst() {
+        let finder = PassageFinder(chapters: [ChapterText(chapter: 1, holdsSeveral: true, text: "Yes.\n\nNo, said the dahlia.")])
+        let text = finder.overview(reachedChapter: 1).map(\.text).joined(separator: " ")
+        #expect(text == "Yes.")
     }
 
     @Test func lettersAreCountedAsTheReadersPageCountsThem() {

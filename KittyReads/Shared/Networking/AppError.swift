@@ -10,6 +10,8 @@ nonisolated enum AppError: LocalizedError, Equatable {
     case server(status: Int?)
     /// A book didn't download. Shown with a "Try again" button.
     case downloadFailed
+    /// The AI member has no text at all from where the reader is, so nothing is sent (ticket 4.11).
+    case nothingReadYet
     case other(String)
 
     var errorDescription: String? {
@@ -18,6 +20,7 @@ nonisolated enum AppError: LocalizedError, Equatable {
         case .notSignedIn: "Please sign in again."
         case .badReply, .server: "That didn't work."
         case .downloadFailed: "That didn't download."
+        case .nothingReadYet: ChatWords.nothingReadYet
         case .other(let message): message
         }
     }

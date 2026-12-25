@@ -52,6 +52,69 @@ struct AnswerServiceTests {
         }
     }
 
+    /// Ticket 4.11: right after a jump into a file of several chapters, the page finds no spot.
+    /// The chapter's opening is sent with the chapters before it, never the rest of the file,
+    /// and never the end of the long paragraph the reader is still reading.
+    @Test func askRightAfterAJumpSendsOnlyTheChaptersOpening() async throws {
+        let opening = "Mira opened the door of the hall. The lantern was still warm. "
+            + String(repeating: "The rain went on against the high windows of the hall. ", count: 12)
+            + "At last the gardener Kesh was unmasked as the poisoner."
+        let book = BookIndex(BookText(
+            title: "A Book", author: nil, language: "English",
+            chapters: [
+                ChapterText(chapter: 1, text: "Mira carried a brass lantern into the first room."),
+                ChapterText(chapter: 2, holdsSeveral: true, text: [
+                    opening,
+                    "Later the violin was found broken under the poisoner's bed.",
+                ].joined(separator: "\n\n")),
+            ]
+        ))
+        let fake = try await backend(searchText: "hall lantern gardener Kesh poisoner violin")
+
+        for wantsOverview in [false, true] {
+            _ = try await ServerAnswerService(server: fake).answer(
+                ReaderQuestion(text: "What is in the hall?", reachedChapter: 2, wantsOverview: wantsOverview),
+                in: book
+            )
+        }
+
+        let asks = await fake.sentBodies.filter { $0.function == "ask" }
+        #expect(asks.count == 2)
+        for (_, body) in asks {
+            let ask = try JSONDecoder().decode(SentAsk.self, from: body)
+            let text = ask.passages.map(\.text).joined(separator: " ").lowercased()
+            #expect(text.contains("mira opened the door of the hall"))
+            for word in ["gardener", "kesh", "unmasked", "poisoner", "violin"] {
+                #expect(!text.contains(word), "ask sent “\(word)” from past the first screen")
+            }
+        }
+    }
+
+    /// Ticket 4.11: with no text at all from where the reader is, the app says why and asks nothing,
+    /// so none of the day's AI questions is used.
+    @Test func nothingToGoOnAsksNothing() async throws {
+        let book = BookIndex(BookText(
+            title: "A Book", author: nil, language: "English",
+            chapters: [ChapterText(chapter: 1, holdsSeveral: true, text: "")]
+        ))
+        let fake = try await backend(searchText: "hall")
+
+        await #expect(throws: AppError.nothingReadYet) {
+            try await ServerAnswerService(server: fake).answer(ReaderQuestion(text: "What is in the hall?", reachedChapter: 1), in: book)
+        }
+        #expect(await fake.sentBodies.isEmpty)
+        #expect(ChatFailure(.nothingReadYet) == .nothingReadYet)
+        #expect(AppError.nothingReadYet.errorDescription == "Scroll down a little so I know where you are.")
+
+        // A selected line is something to go on.
+        _ = try await ServerAnswerService(server: fake).answer(
+            ReaderQuestion(text: "What does this mean?", reachedChapter: 1,
+                           selectedLine: BookPassage(chapter: 1, text: "The hall was dark.")),
+            in: book
+        )
+        #expect(await fake.sentBodies.count == 2)
+    }
+
     /// Ticket 4.10: a preface in its own file between "Contents" and Chapter 1 often tells the
     /// ending. A reader on Chapter 1 asks about the story so far: none of it is sent.
     @Test func prefaceBeforeChapter1IsNeverSent() async throws {

@@ -256,6 +256,8 @@ private struct ProblemStrip: View {
             strip(ChatWords.didntWork, canRetry: canRetry)
         case .badReply(let canRetry):
             strip(ChatWords.badReply, canRetry: canRetry)
+        case .nothingReadYet(let canRetry):
+            strip(ChatWords.nothingReadYet, canRetry: canRetry)
         case .notSignedIn:
             NoteStrip(icon: "exclamationmark.triangle.fill", text: AppError.notSignedIn.errorDescription ?? "")
         }
@@ -341,6 +343,8 @@ private struct SuggestionStyle: ButtonStyle {
 enum ChatWords {
     static let didntWork = "That didn’t work."
     static let badReply = "Sorry, that answer came out wrong. Please ask again."
+    /// The app can't tell where the reader is. Uday's words (via the manager, 26 Dec).
+    nonisolated static let nothingReadYet = "Scroll down a little so I know where you are."
     static let offline = "No internet. You can still read your book."
     /// An upgrade button joins this later, with the paywall (ticket 11.4).
     static let dailyLimit = "You’ve asked all \(ServerLimits.dailyQuestions) questions for today. More come tomorrow."

@@ -74,6 +74,8 @@ nonisolated enum ChatFailure: Equatable, Sendable {
     /// The server said the day's AI questions are used up (429).
     case dailyLimit
     case notSignedIn
+    /// The app can't tell where the reader is, so it asked nothing. "Scroll down a little…"
+    case nothingReadYet
 
     init(_ error: AppError) {
         switch error {
@@ -81,6 +83,7 @@ nonisolated enum ChatFailure: Equatable, Sendable {
         case .badReply: self = .badReply
         case .noInternet: self = .noInternet
         case .notSignedIn: self = .notSignedIn
+        case .nothingReadYet: self = .nothingReadYet
         default: self = .didntWork
         }
     }
@@ -138,6 +141,8 @@ nonisolated enum EntryProblem: Equatable, Sendable {
     case badReply(canRetry: Bool)
     /// "Please sign in again."
     case notSignedIn
+    /// "Scroll down a little so I know where you are." with "Try again", like `didntWork`.
+    case nothingReadYet(canRetry: Bool)
 }
 
 /// The AI member chat for one book: one chat per member, kept on the phone.
@@ -316,6 +321,7 @@ final class ChatModel {
         switch failure {
         case .notSignedIn: return .notSignedIn
         case .badReply: return .badReply(canRetry: canStartQuestion)
+        case .nothingReadYet: return .nothingReadYet(canRetry: canStartQuestion)
         default: return .didntWork(canRetry: canStartQuestion)
         }
     }
