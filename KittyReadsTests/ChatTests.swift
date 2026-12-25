@@ -69,6 +69,18 @@ struct ChatTests {
         #expect(model.draft == "half typed", "What was typed stays")
     }
 
+    @Test func questionsCarryHowFarIntoTheChapterTheReaderIs() async {
+        let spy = SpyAnswerService()
+        let model = chat(answers: spy)
+        model.reachedSpot = ["itisatruth"]
+        await model.load()
+
+        model.ask(suggestion: "Who is who so far?")
+        await model.settled()
+
+        #expect(spy.questions.map(\.reachedSpot) == [["itisatruth"]])
+    }
+
     @Test func firstSuggestionsAskForTheStorySoFar() async {
         let spy = SpyAnswerService()
         let model = chat(answers: spy)
@@ -84,6 +96,17 @@ struct ChatTests {
     }
 
     // MARK: Before the first question
+
+    @Test func labelsSayReadUpToAfterGoingBack() {
+        let model = chat(reached: 2)
+        model.openChapter = 2
+        #expect(model.about == "AI member.\nOn Chapter 2, like you")
+
+        model.openChapter = 1
+
+        #expect(model.about == "AI member.\nRead up to Chapter 2, like you")
+        #expect(model.greeting == "We’ve both read up to Chapter 2. Is there a line you didn’t get?")
+    }
 
     @Test func greetingAndFirstSuggestionsAreInEnglish() async {
         let model = chat(reached: 2)

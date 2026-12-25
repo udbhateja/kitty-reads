@@ -61,6 +61,45 @@ struct PassageFinderTests {
         #expect(Self.finder.best(for: "stick", reachedChapter: 0).isEmpty)
     }
 
+    /// A chapter, then a file that holds several, like those of Pride and Prejudice.
+    private static let shared = PassageFinder(chapters: [
+        ChapterText(chapter: 1, text: "The stick was made of amber."),
+        ChapterText(chapter: 2, holdsSeveral: true, text: [
+            "Then the stick turned to basalt.",
+            "Then the stick turned to cobalt.",
+            "Then the stick turned to dahlia.",
+        ].joined(separator: "\n\n")),
+    ])
+
+    @Test(arguments: [
+        (1, nil, 1),
+        (2, nil, 1),
+        (2, ["thenthestickturnedtobasalt"], 2),
+        (2, ["thenthestickturnedtocobalt", "thenthestickturnedtobasalt"], 3),
+        (2, ["thenthestickturnedtodahlia"], 4),
+        // A printer's note isn't in the text, so the paragraph before it counts.
+        (2, ["chiswickpress", "thenthestickturnedtobasalt"], 2),
+        (2, ["nowhereinthebook"], 1),
+        // Only the start of a paragraph counts, not the same words inside one.
+        (2, ["stickturnedtodahlia"], 1),
+    ] as [(Int, [String]?, Int)])
+    func nothingPastTheReadersSpotIsReturned(reached: Int, spot: [String]?, allowed: Int) {
+        let words = ["amber", "basalt", "cobalt", "dahlia"]
+        let searched = Self.shared.best(for: "stick amber basalt cobalt dahlia", reachedChapter: reached, spot: spot)
+        let spread = Self.shared.overview(reachedChapter: reached, spot: spot)
+
+        for passages in [searched, spread] {
+            let text = passages.map(\.text).joined(separator: " ")
+            #expect(words.filter { text.contains($0) } == Array(words.prefix(allowed)))
+        }
+    }
+
+    @Test func lettersAreCountedAsTheReadersPageCountsThem() {
+        #expect(PassageFinder.letters("\u{201C}He\u{2019}s 21,\u{201D} CAFÉ said.") == "hes21cafésaid")
+        // Hindi vowel signs are not letters.
+        #expect(PassageFinder.letters("किताब है।") == "कतबह")
+    }
+
     // MARK: Finding
 
     @Test func bestPassagesComeInBookOrder() {

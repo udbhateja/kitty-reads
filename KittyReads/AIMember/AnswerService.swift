@@ -44,6 +44,8 @@ nonisolated struct ReaderQuestion: Equatable, Sendable {
     let text: String
     /// `ChapterProgress.reached`. Nothing after this chapter is ever sent.
     let reachedChapter: Int
+    /// `ChapterProgress.spot`: how far into the reached chapter, when its file holds several.
+    var reachedSpot: [String]?
     /// The line the reader selected in the book, with its chapter.
     /// Left out if it is after `reachedChapter`.
     var selectedLine: BookPassage?
@@ -120,8 +122,13 @@ nonisolated struct ServerAnswerService: AnswerService {
         // PassageFinder already drops later chapters; this keeps the rule next to the request too.
         let query = [translated.searchText, text, selectedLine?.text].compactMap(\.self).joined(separator: " ")
         let found = question.wantsOverview
-            ? book.passages.overview(reachedChapter: reached)
-            : book.passages.best(for: query, reachedChapter: reached, keeping: selectedLine)
+            ? book.passages.overview(reachedChapter: reached, spot: question.reachedSpot)
+            : book.passages.best(
+                for: query,
+                reachedChapter: reached,
+                spot: question.reachedSpot,
+                keeping: selectedLine
+            )
         let passages = found.filter { $0.chapter <= reached }
 
         let reply = try await server.call(

@@ -27,9 +27,10 @@ struct ReadiumBookTextLoaderTests {
         #expect(book.chapters.map(\.chapter) == [1, 2, 3])
 
         let chapter1 = try #require(book.chapters.first).text
-        #expect(chapter1.hasPrefix("Chapter 1. The Lantern\n\nMira carried a brass lantern into the first room."))
+        // The chapter's title is left out, so it isn't glued to the first sentence.
+        #expect(chapter1.hasPrefix("Mira carried a brass lantern into the first room."))
         // One paragraph per block, split by a blank line, with the book's line breaks gone.
-        #expect(chapter1.components(separatedBy: "\n\n").count == 5)
+        #expect(chapter1.components(separatedBy: "\n\n").count == 4)
         #expect(!chapter1.contains("\n "))
 
         #expect(book.chapters[1].text.contains("Arun was playing the violin"))
@@ -142,5 +143,99 @@ struct BookTextChaptersTests {
             chapters: chapters
         )
         #expect(result == [ChapterText(chapter: 1, text: "One.")])
+    }
+
+    private func paragraph(_ file: String, _ text: String, _ selector: String) -> BookText.Paragraph {
+        BookText.Paragraph(file: file, text: text, selector: selector)
+    }
+
+    @Test func leavesOutTheChaptersTitle() {
+        let chapters = BookChapters(
+            readingOrder: ["h-3.xhtml"],
+            tableOfContents: [.init(title: "Chapter 1. Mr. Sherlock Holmes", href: "h-3.xhtml#chap01")],
+            bookTitle: nil
+        )
+        // The title in one piece, as Gutenberg writes it, or split in two. Its marks may differ.
+        for title in [["Chapter 1.\nMr. Sherlock Holmes"], ["CHAPTER 1", "Mr. Sherlock Holmes"]] {
+            let result = BookText.chapters(
+                from: (title + ["Mr. Sherlock Holmes, who was usually very late."]).map { paragraph("h-3.xhtml", $0) },
+                readingOrder: ["h-3.xhtml"],
+                chapters: chapters
+            )
+            #expect(result == [ChapterText(chapter: 1, text: "Mr. Sherlock Holmes, who was usually very late.")])
+        }
+    }
+
+    /// A heading the contents don't name, such as a sub-title, is left out at the start only.
+    @Test func leavesOutHeadingsAtTheChaptersStartOnly() {
+        let chapters = BookChapters(
+            readingOrder: ["a.xhtml"],
+            tableOfContents: [.init(title: "I.", href: "a.xhtml#c1")],
+            bookTitle: nil
+        )
+        let result = BookText.chapters(
+            from: [
+                paragraph("a.xhtml", "I.", "#c1"),
+                paragraph("a.xhtml", "A Scandal", "#c1-box > h3:nth-child(2)"),
+                paragraph("a.xhtml", "She is the woman.", "#c1-box > p"),
+                paragraph("a.xhtml", "A Letter", "#c1-box > h3:nth-child(4)"),
+            ],
+            readingOrder: ["a.xhtml"],
+            chapters: chapters
+        )
+        #expect(result == [ChapterText(chapter: 1, text: "She is the woman.\n\nA Letter")])
+    }
+
+    /// Pride and Prejudice's preface tells the story, and shares a file with Chapter I.
+    @Test func dropsTheHeadingsInsideAFileThatHoldsSeveralChapters() {
+        let chapters = BookChapters(
+            readingOrder: ["h-0.xhtml"],
+            tableOfContents: [
+                .init(title: "Chapter I.", href: "h-0.xhtml#c1"),
+                .init(title: "A ball. CHAPTER II.", href: "h-0.xhtml#c2"),
+            ],
+            bookTitle: nil
+        )
+        let paragraphs = [
+            paragraph("h-0.xhtml", "Chapter I.", "#c1"),
+            paragraph("h-0.xhtml", "It is a truth.", "html > body > p"),
+            paragraph("h-0.xhtml", "A ball.\nCHAPTER II.", "#c2"),
+            paragraph("h-0.xhtml", "Mr. Bennet called.", "html > body > p:nth-child(4)"),
+        ]
+
+        let result = BookText.chapters(from: paragraphs, readingOrder: ["h-0.xhtml"], chapters: chapters)
+
+        #expect(result == [ChapterText(chapter: 1, holdsSeveral: true, text: "It is a truth.\n\nMr. Bennet called.")])
+    }
+
+    @Test func startsAtTheFirstChaptersHeadingWhenFrontMatterSharesItsFile() {
+        let readingOrder = ["h-0.xhtml", "h-1.xhtml"]
+        let chapters = BookChapters(
+            readingOrder: readingOrder,
+            tableOfContents: [
+                .init(title: "A Book", href: "h-0.xhtml#title"),
+                .init(title: "Chapter I.", href: "h-0.xhtml#c1"),
+                .init(title: "Chapter XI.", href: "h-1.xhtml#c11"),
+            ],
+            bookTitle: "A Book"
+        )
+        let paragraphs = [
+            paragraph("h-0.xhtml", "A Book", "#title"),
+            paragraph("h-0.xhtml", "In the end they marry.", "html > body > p"),
+            paragraph("h-0.xhtml", "Chapter I.", "#c1"),
+            paragraph("h-0.xhtml", "It is a truth.", "html > body > p:nth-child(9)"),
+            paragraph("h-1.xhtml", "Chapter XI.", "#c11"),
+            paragraph("h-1.xhtml", "When the ladies removed.", "html > body > p"),
+        ]
+
+        let result = BookText.chapters(from: paragraphs, readingOrder: readingOrder, chapters: chapters)
+
+        #expect(result == [
+            ChapterText(chapter: 1, text: "It is a truth."),
+            ChapterText(chapter: 2, text: "When the ladies removed."),
+        ])
+        // The heading is found by its title too, when the page doesn't say where it is.
+        let plain = paragraphs.map { BookText.Paragraph(file: $0.file, text: $0.text) }
+        #expect(BookText.chapters(from: plain, readingOrder: readingOrder, chapters: chapters) == result)
     }
 }

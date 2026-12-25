@@ -40,6 +40,7 @@ struct BookChaptersTests {
         #expect(Hound.chapters.count == 15)
         #expect(Hound.chapters.chapters.map(\.title) == Hound.chapterTitles)
         #expect(Hound.chapters.chapters.map(\.number) == Array(1...15))
+        #expect(Hound.chapters.firstChapterHref == nil)
     }
 
     @Test(arguments: [
@@ -120,6 +121,59 @@ struct BookChaptersTests {
         #expect(chapters.chapters.map(\.title) == ["One", "Two"])
     }
 
+    /// Pride and Prejudice (1342): ten chapters in each file, and the title page,
+    /// the preface and Chapters I to X all in the first one. There is no "Contents" entry.
+    @Test func numberedChaptersInTheTitlePagesFileAreNotLeftOut() {
+        let chapters = BookChapters(
+            readingOrder: ["wrap.xhtml", "h-0.xhtml", "h-1.xhtml", "h-2.xhtml"],
+            tableOfContents: [
+                .init(title: "PRIDE. and PREJUDICE", href: "h-0.xhtml#title"),
+                .init(title: "Chapter I.", href: "h-0.xhtml#c1"),
+                .init(title: "I hope Mr. Bingley will like it. CHAPTER II.", href: "h-0.xhtml#c2"),
+                .init(title: "CHAPTER XI.", href: "h-1.xhtml#c11"),
+                .init(title: "THE FULL PROJECT GUTENBERG™ LICENSE", href: "h-2.xhtml#pg-footer-heading"),
+            ],
+            bookTitle: "Pride and Prejudice"
+        )
+        #expect(chapters.chapters.map(\.title) == ["Chapter I.", "CHAPTER XI."])
+        #expect(chapters.chapter(at: "h-0.xhtml") == 1)
+        #expect(chapters.chapter(at: "h-1.xhtml") == 2)
+        #expect(chapters.firstChapterHref == "h-0.xhtml#c1")
+    }
+
+    /// "Contents" in the same file as the first chapters: the file stays in the reader.
+    @Test func numberedChaptersInTheContentsFileAreNotLeftOut() {
+        let chapters = BookChapters(
+            readingOrder: ["h-0.xhtml", "h-1.xhtml"],
+            tableOfContents: [
+                .init(title: "Contents", href: "h-0.xhtml#contents"),
+                .init(title: "I.", href: "h-0.xhtml#c1"),
+                .init(title: "II.", href: "h-1.xhtml#c2"),
+            ],
+            bookTitle: "A Book"
+        )
+        #expect(chapters.chapters.map(\.title) == ["I.", "II."])
+        #expect(chapters.hiddenFiles.isEmpty)
+        #expect(chapters.firstChapterHref == "h-0.xhtml#c1")
+    }
+
+    @Test func knowsTheFilesThatHoldSeveralChapters() {
+        let chapters = BookChapters(
+            readingOrder: ["h-0.xhtml", "h-0b.xhtml", "h-1.xhtml"],
+            tableOfContents: [
+                .init(title: "I.", href: "h-0.xhtml#c1"),
+                .init(title: "II.", href: "h-0.xhtml#c2"),
+                .init(title: "III.", href: "h-1.xhtml#c3"),
+            ],
+            bookTitle: nil
+        )
+        #expect(chapters.sharedFile(at: "h-0.xhtml") == 0)
+        // The next file carries the same chapter on.
+        #expect(chapters.sharedFile(at: "h-0b.xhtml#more") == 1)
+        // A chapter with a file to itself.
+        #expect(chapters.sharedFile(at: "h-1.xhtml") == nil)
+    }
+
     @Test func noContentsMeansOneChapterPerFile() {
         let chapters = BookChapters(readingOrder: ["a.xhtml", "b.xhtml", "c.xhtml"], tableOfContents: [], bookTitle: nil)
         #expect(chapters.count == 3)
@@ -159,6 +213,23 @@ private final class FailsOnceOpener: BookOpener {
             throw FakeBookOpener.Failed()
         }
         return try await FakeBookOpener().open(file)
+    }
+}
+
+/// Chapters I and II in one file, III in the next, like Pride and Prejudice.
+@MainActor
+private struct SharedFileOpener: BookOpener {
+    func open(_ file: URL) async throws -> OpenedBook {
+        let chapters = BookChapters(
+            readingOrder: ["h-0.xhtml", "h-1.xhtml"],
+            tableOfContents: [
+                .init(title: "I.", href: "h-0.xhtml#c1"),
+                .init(title: "II.", href: "h-0.xhtml#c2"),
+                .init(title: "III.", href: "h-1.xhtml#c3"),
+            ],
+            bookTitle: nil
+        )
+        return OpenedBook(chapters: chapters, publication: nil)
     }
 }
 
@@ -245,6 +316,24 @@ struct ReaderModelTests {
         // The AI member, quiz and club read it from the store, without the reader.
         let saved = try await ChapterProgressStore(folder: folder).progress(for: FakeBookOpener.sampleBook.id)
         #expect(saved == ChapterProgress(reached: 3, open: 1))
+    }
+
+    @Test func remembersHowFarIntoASharedFileYouHaveRead() async {
+        let first = model(opener: SharedFileOpener())
+        await first.open()
+        first.moved(to: place("h-0.xhtml", 0.1))
+        #expect(first.reachedSpot == nil)
+        first.read(paragraph: 7, startingWith: ["seventh", "sixth"], in: "h-0.xhtml")
+        await first.saved()
+
+        let afterRestart = model(opener: SharedFileOpener())
+        await afterRestart.open()
+        #expect(afterRestart.reachedSpot == ["seventh", "sixth"])
+
+        // The next file is a new chapter, with one chapter in it.
+        afterRestart.moved(to: place("h-1.xhtml"))
+        afterRestart.read(paragraph: 2, startingWith: ["second"], in: "h-1.xhtml")
+        #expect(afterRestart.reachedSpot == nil)
     }
 
     @Test func fileNotInTheBookKeepsTheChapter() async {
@@ -334,6 +423,24 @@ struct ReadingPlaceStoreTests {
 
 /// `ChapterProgress` and its store came with the 3.2 prep work; 3.1 is the first code to use them.
 struct ChapterProgressTests {
+    @Test func theSpotOnlyMovesOnInTheReachedChapter() throws {
+        func spot(_ order: Int) -> ChapterProgress.Spot { .init(order: order, starts: ["p\(order)"]) }
+        var progress = ChapterProgress(reached: 2, open: 2)
+
+        progress.read(to: spot(5), in: 1)
+        #expect(progress.spot == nil)
+        progress.read(to: spot(5), in: 2)
+        progress.read(to: spot(3), in: 2)
+        progress.go(to: 1)
+        #expect(progress.spot == spot(5))
+        progress.go(to: 3)
+        #expect(progress.spot == nil)
+
+        // A file saved before spots has none.
+        let old = try JSONDecoder().decode(ChapterProgress.self, from: Data(#"{"reached":2,"open":2}"#.utf8))
+        #expect(old.spot == nil)
+    }
+
     @Test func newBookStartsOnChapterOne() {
         let progress = ChapterProgress()
         #expect(progress.reached == 1)

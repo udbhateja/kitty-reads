@@ -49,7 +49,11 @@ nonisolated struct ReadiumBookTextLoader: BookTextLoader {
         while let element = try await iterator.next() {
             try Task.checkCancellation()
             guard let element = element as? TextContentElement, let text = element.text, !text.isEmpty else { continue }
-            paragraphs.append(BookText.Paragraph(file: element.locator.href.normalized.string, text: text))
+            paragraphs.append(BookText.Paragraph(
+                file: element.locator.href.normalized.string,
+                text: text,
+                selector: element.locator.locations.cssSelector
+            ))
         }
 
         let chapterTexts = BookText.chapters(from: paragraphs, readingOrder: readingOrder, chapters: chapters)

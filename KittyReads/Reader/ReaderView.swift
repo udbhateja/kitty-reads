@@ -70,6 +70,8 @@ struct ReaderView: View {
             recorder: AppVoice.makeRecorder()
         )
         chat.reachedChapter = model.reachedChapter
+        chat.reachedSpot = model.reachedSpot
+        chat.openChapter = model.currentChapter
         chat.chapterCount = model.chapters?.count
         if let line {
             chat.quotedLine = line
@@ -196,6 +198,10 @@ private struct ReadingScreen: View {
                         model.moved(to: place)
                     } onBottom: { href, bottom in
                         model.showedBottom(of: href, at: bottom)
+                    } followsReading: { href in
+                        book.chapters.sharedFile(at: href) != nil
+                    } onRead: { href, paragraph, starts in
+                        model.read(paragraph: paragraph, startingWith: starts, in: href)
                     }
                     .padding(.top, pageTop)
                 } else {
@@ -266,7 +272,11 @@ private struct ReaderBottomRow: View {
         HStack(spacing: 18) {
             chapterButton(chapterText)
             AskMemberButton(member: AIMember.members(count: model.aiMemberCount)[0], action: onAsk)
+                .accessibilityShowsLargeContentViewer { Text("Ask") }
         }
+        // Past this size "Chapter" and "Ask" break into letters beside each other.
+        // A long press shows each one big (large content viewer).
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.top, 8)
         .padding(.bottom, 8)
         .padding(.leading, Spacing.screenEdge)
@@ -292,6 +302,7 @@ private struct ReaderBottomRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityShowsLargeContentViewer { Label(chapterText, systemImage: "list.bullet") }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(chapterText). Open the chapter list")
         .accessibilityValue(Text(model.bookProgress, format: .percent.precision(.fractionLength(0))))

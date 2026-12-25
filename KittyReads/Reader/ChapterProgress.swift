@@ -10,18 +10,31 @@ import Foundation
 /// - `finished`: the highest chapter the reader has finished, or 0. The quiz uses only these.
 ///   A chapter is finished when the reader reaches its end or moves on to a later one
 ///   (SPEC.md, Quiz), so every chapter before `reached` is finished. It only goes up.
+/// - `spot`: for a file that holds several of the book's chapters, the furthest paragraph
+///   read in `reached`. The AI member goes no further. nil for other chapters.
 ///
 /// Chapters are numbered from 1.
 nonisolated struct ChapterProgress: Codable, Sendable, Equatable {
     private(set) var reached: Int
     private(set) var open: Int
     private(set) var finished: Int
+    private(set) var spot: Spot?
+
+    /// The last paragraphs the reader has read at one place.
+    nonisolated struct Spot: Codable, Sendable, Equatable {
+        /// The last one's place in the book: a later paragraph has a higher number.
+        let order: Int
+        /// How each starts, as lowercase letters and digits, the last one first.
+        /// `PassageFinder` finds them in the book's text by these.
+        let starts: [String]
+    }
 
     /// A new book starts on Chapter 1, with nothing finished.
-    init(reached: Int = 1, open: Int = 1, finished: Int = 0) {
+    init(reached: Int = 1, open: Int = 1, finished: Int = 0, spot: Spot? = nil) {
         self.reached = max(1, reached, open)
         self.open = max(1, open)
         self.finished = min(max(finished, self.reached - 1, 0), self.reached)
+        self.spot = spot
     }
 
     /// Moves to another chapter. Opening a later chapter is never blocked;
@@ -33,8 +46,18 @@ nonisolated struct ChapterProgress: Codable, Sendable, Equatable {
         open = chapter
         guard chapter > reached else { return false }
         reached = chapter
+        spot = nil
         // Moving on finishes every chapter before it.
         finished = max(finished, chapter - 1)
+        return true
+    }
+
+    /// The reader read as far as `spot` in `chapter`. Only the reached chapter counts.
+    /// - Returns: true when that is further than before, so the caller can save it.
+    @discardableResult
+    mutating func read(to spot: Spot, in chapter: Int) -> Bool {
+        guard chapter == reached, spot.order > (self.spot?.order ?? -1) else { return false }
+        self.spot = spot
         return true
     }
 
@@ -61,7 +84,8 @@ nonisolated struct ChapterProgress: Codable, Sendable, Equatable {
         self.init(
             reached: try container.decode(Int.self, forKey: .reached),
             open: try container.decode(Int.self, forKey: .open),
-            finished: try container.decodeIfPresent(Int.self, forKey: .finished) ?? 0
+            finished: try container.decodeIfPresent(Int.self, forKey: .finished) ?? 0,
+            spot: try container.decodeIfPresent(Spot.self, forKey: .spot)
         )
     }
 }

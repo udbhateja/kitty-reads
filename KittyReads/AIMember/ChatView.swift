@@ -26,7 +26,7 @@ struct ChatView: View {
             VStack(spacing: 0) {
                 ChatHeader(
                     member: model.selected,
-                    chapter: model.reachedChapter,
+                    about: model.about,
                     isThinking: model.isThinking || model.isSpeaking,
                     isSmall: isHeaderSmall,
                     hasTornEdge: hasTornEdge

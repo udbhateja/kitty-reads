@@ -27,6 +27,11 @@ struct EPUBReader: UIViewControllerRepresentable {
     let onMove: (ReadingPlace) -> Void
     /// The last file on screen, and how far into it the bottom of the screen is, from 0 to 1.
     var onBottom: (_ href: String, _ bottom: Double) -> Void = { _, _ in }
+    /// Whether a file holds several chapters, so `onRead` should follow the reader in it.
+    var followsReading: (_ href: String) -> Bool = { _ in false }
+    /// The last paragraph shown whole: its number in the file, and how it and the few
+    /// before it start.
+    var onRead: (_ href: String, _ paragraph: Int, _ starts: [String]) -> Void = { _, _, _ in }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -48,6 +53,8 @@ struct EPUBReader: UIViewControllerRepresentable {
         coordinator.insets = insets
         coordinator.lastJump = jump?.serial
         coordinator.lastClear = selection.clearRequest
+        coordinator.followsReading = followsReading
+        coordinator.onRead = onRead
         do {
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
@@ -79,6 +86,8 @@ struct EPUBReader: UIViewControllerRepresentable {
         let coordinator = context.coordinator
         coordinator.onMove = onMove
         coordinator.onBottom = onBottom
+        coordinator.followsReading = followsReading
+        coordinator.onRead = onRead
         guard let navigator = controller as? EPUBNavigatorViewController else { return }
 
         if insets != coordinator.insets {
@@ -114,6 +123,8 @@ struct EPUBReader: UIViewControllerRepresentable {
     final class Coordinator: EPUBNavigatorDelegate {
         var onMove: (ReadingPlace) -> Void
         var onBottom: (String, Double) -> Void
+        var followsReading: (String) -> Bool = { _ in false }
+        var onRead: (String, Int, [String]) -> Void = { _, _, _ in }
         var look: BookLook?
         var insets = ReaderInsets(chapterStart: 0, other: ReaderInsets.gapUnderHeader)
         var lastJump: Int?
@@ -127,6 +138,7 @@ struct EPUBReader: UIViewControllerRepresentable {
         private let pages: PageWatcher
         private let selection: LineSelection
         private var selectionCheck: Task<Void, Never>?
+        private var readCheck: Task<Void, Never>?
 
         init(
             files: [String],
@@ -209,8 +221,54 @@ struct EPUBReader: UIViewControllerRepresentable {
         /// The bottom of the screen moved. The last file on screen tells if a chapter's end shows.
         func navigator(_ navigator: any ViewportObservingNavigator, viewportDidChange viewport: NavigatorViewport?) {
             guard let last = viewport?.resources.last else { return }
-            onBottom(ReadiumBookOpener.href(last.href), last.progression.upperBound)
+            let href = ReadiumBookOpener.href(last.href)
+            onBottom(href, last.progression.upperBound)
+            findReading(in: href)
         }
+
+        /// Where a file holds several chapters, asks the page how far it has been read.
+        /// Only once it has been still a moment: while it loads, everything looks near the top.
+        private func findReading(in href: String) {
+            readCheck?.cancel()
+            guard followsReading(href) else { return }
+            readCheck = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: .milliseconds(600))
+                } catch {
+                    return // The page moved again.
+                }
+                guard let navigator = self?.navigator else { return }
+                if case .success(let value) = await navigator.evaluateJavaScript(Self.readingScript),
+                   let found = value as? [Any], found.count == 2,
+                   let paragraph = found[0] as? Int, let starts = found[1] as? [String] {
+                    self?.onRead(href, paragraph, starts)
+                }
+            }
+        }
+
+        /// Gives [number of the last paragraph that ends on the screen or above it, the starts
+        /// of the last few such paragraphs], or null. A start is lowercase letters and digits.
+        /// Several, because some, like a printer's note, are not in the AI member's text.
+        /// Short lines like "Yes." are passed over, because they can't be told apart, and
+        /// so is Gutenberg's own text.
+        private static let readingScript = """
+        (() => {
+          if (document.readyState !== "complete" || window.innerHeight <= 0) return null;
+          const all = document.getElementsByTagName("p");
+          const starts = [];
+          let last = -1;
+          for (let i = all.length - 1; i >= 0 && starts.length < 8; i--) {
+            const box = all[i].getBoundingClientRect();
+            if (box.height <= 0 || box.bottom > window.innerHeight) continue;
+            if (all[i].closest("#pg-header, #pg-footer, .pg-boilerplate")) continue;
+            const letters = Array.from(all[i].textContent.toLowerCase().replace(/[^\\p{L}\\p{N}]/gu, ""));
+            if (letters.length < 40) continue;
+            if (last < 0) last = i;
+            starts.push(letters.slice(0, 60).join(""));
+          }
+          return starts.length ? [last, starts] : null;
+        })()
+        """
 
         /// Room for the big header at the top. `PageWatcher` then gives pages that
         /// don't start a chapter less. The bottom row sits under the page, so only a small gap.
