@@ -12,6 +12,7 @@ struct ReaderView: View {
     @State private var showsChat = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.answerService) private var answerService
+    @Environment(\.voiceService) private var voiceService
 
     init(book: ReaderBook) {
         _model = State(initialValue: ReaderModel(book: book))
@@ -43,7 +44,9 @@ struct ReaderView: View {
             book: model.book,
             members: AIMember.members(count: model.aiMemberCount),
             reachedChapter: model.reachedChapter,
-            answers: answerService
+            answers: answerService,
+            voice: voiceService,
+            recorder: AppVoice.makeRecorder()
         )
         chat.reachedChapter = model.reachedChapter
         chat.chapterCount = model.chapters?.count

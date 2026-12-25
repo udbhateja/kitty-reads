@@ -17,12 +17,21 @@ nonisolated struct ChatEntry: Identifiable, Equatable, Sendable {
     let question: String
     /// The line the reader asked about, shown on top of the question (ticket 3.3).
     let line: BookPassage?
+    /// The language hear-question found, when the reader talked (ticket 5.1).
+    let spokenLanguage: AILanguage?
     var status: Status
 
-    init(id: UUID = UUID(), question: String, line: BookPassage? = nil, status: Status = .waiting) {
+    init(
+        id: UUID = UUID(),
+        question: String,
+        line: BookPassage? = nil,
+        spokenLanguage: AILanguage? = nil,
+        status: Status = .waiting
+    ) {
         self.id = id
         self.question = question
         self.line = line
+        self.spokenLanguage = spokenLanguage
         self.status = status
     }
 
@@ -34,13 +43,14 @@ nonisolated struct ChatEntry: Identifiable, Equatable, Sendable {
 // Saved on the phone: the question, its line and the answer. A question that never got
 // its answer comes back as "That didn't work.", so the reader can try again.
 nonisolated extension ChatEntry: Codable {
-    private enum CodingKeys: String, CodingKey { case id, question, line, answer }
+    private enum CodingKeys: String, CodingKey { case id, question, line, spokenLanguage, answer }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         question = try container.decode(String.self, forKey: .question)
         line = try container.decodeIfPresent(BookPassage.self, forKey: .line)
+        spokenLanguage = try container.decodeIfPresent(AILanguage.self, forKey: .spokenLanguage)
         status = try container.decodeIfPresent(MemberAnswer.self, forKey: .answer).map(Status.answered) ?? .failed(.didntWork)
     }
 
@@ -49,6 +59,7 @@ nonisolated extension ChatEntry: Codable {
         try container.encode(id, forKey: .id)
         try container.encode(question, forKey: .question)
         try container.encodeIfPresent(line, forKey: .line)
+        try container.encodeIfPresent(spokenLanguage, forKey: .spokenLanguage)
         try container.encodeIfPresent(answer, forKey: .answer)
     }
 }
@@ -81,6 +92,42 @@ nonisolated enum ChatNote: Equatable, Sendable {
     case offline
     /// "You've asked all 50 questions for today. More come tomorrow."
     case dailyLimit
+    /// "To talk, turn on the microphone." with "Open Settings". Only with the talk bar.
+    case micOff
+    /// "I didn't hear anything. Please try again."
+    case heardNothing
+    /// "That didn't work. Please try again." Talking didn't work.
+    case talkDidntWork
+
+    /// The internet or the daily limit stops every question, so these say it for the last one too.
+    var stopsQuestions: Bool { self == .offline || self == .dailyLimit }
+}
+
+/// The talk bar (DESIGN.md, AI chat, "Talk bar").
+nonisolated enum TalkBarState: Equatable, Sendable {
+    /// `pinkAction`, mic: "Tap or hold to talk"
+    case ready
+    /// `pinkLive`, moving bars: "Listening. Let go to send"
+    case holding
+    /// `pinkLive`, moving bars, X to cancel: "Listening. Tap to send"
+    case tapped
+    /// `pinkAction`, no icon, can't be tapped: "Sending…"
+    case sending
+    /// `quiet`, `mic.slash.fill`: "Microphone is off"
+    case micOff
+    /// `quiet`, `wifi.slash`: "No internet"
+    case offline
+    /// `quiet`, `cup.and.saucer.fill`: "Ask again tomorrow"
+    case dailyLimit
+
+    /// The bar takes taps and holds.
+    var isOn: Bool { self == .ready || self == .holding || self == .tapped }
+}
+
+/// The bottom of the chat: the talk bar, or the typing bar.
+nonisolated enum InputMode: Equatable, Sendable {
+    case talk
+    case type
 }
 
 /// The note strip under one question whose answer didn't come.
@@ -116,8 +163,16 @@ final class ChatModel {
     var chapterCount: Int?
     /// Set from the phone's network status.
     var isOnline = true
-    /// A line the reader selected in the book (ticket 3.3). It goes with the next question.
+    /// A line the reader selected in the book (ticket 3.3). It goes with the next question,
+    /// typed or spoken.
     var quotedLine: BookPassage?
+    /// The talk bar, as drawn, or the typing bar. A selected line opens the typing bar.
+    var inputMode: InputMode = .talk
+
+    /// Talking: the mic and hear-question (ticket 5.1).
+    let talk: TalkModel
+    /// The Listen buttons (ticket 5.2).
+    let listen: ListenModel
 
     /// True on the day the server said the AI questions are used up.
     private(set) var limitReached = false
@@ -143,7 +198,11 @@ final class ChatModel {
         answers: any AnswerService,
         loadIndex: @escaping @Sendable (URL) async throws -> BookIndex = { try await BookIndex.load($0) },
         store: ChatStore = ChatStore(),
-        dailyLimit: DailyLimit = DailyLimit()
+        dailyLimit: DailyLimit = DailyLimit(),
+        voice: any VoiceService = MissingVoiceService(),
+        recorder: (any VoiceRecorder)? = nil,
+        player: (any VoicePlayer)? = nil,
+        voiceCache: VoiceCache = VoiceCache()
     ) {
         self.book = book
         self.members = members.isEmpty ? [.margo] : members
@@ -154,6 +213,10 @@ final class ChatModel {
         self.loadIndex = loadIndex
         self.store = store
         self.dailyLimit = dailyLimit
+        talk = TalkModel(recorder: recorder ?? PhoneVoiceRecorder(), voice: voice)
+        listen = ListenModel(voice: voice, player: player ?? PhoneVoicePlayer(), cache: voiceCache)
+        talk.onHeard = { [weak self] heard in await self?.askSpoken(heard) }
+        talk.onDailyLimit = { [weak self] in self?.reachedDailyLimit() }
     }
 
     // MARK: What the screen shows
@@ -170,6 +233,9 @@ final class ChatModel {
         guard let waitingID else { return false }
         return entries.contains { $0.id == waitingID }
     }
+
+    /// An answer is being read aloud. Only the selected member's can be, so its picture moves.
+    var isSpeaking: Bool { listen.isPlaying }
 
     /// "Looking in Chapter 1", "Looking in Chapters 1 and 2", "Looking in Chapters 1 to 12".
     var lookingText: String {
@@ -191,7 +257,27 @@ final class ChatModel {
     var note: ChatNote? {
         if !isOnline { return .offline }
         if limitReached { return .dailyLimit }
-        return nil
+        guard inputMode == .talk else { return nil }
+        if talk.permission == .denied { return .micOff }
+        switch talk.note {
+        case .heardNothing: return .heardNothing
+        case .didntWork: return .talkDidntWork
+        case nil: return nil
+        }
+    }
+
+    /// What the talk bar shows. While recording or sending, that wins.
+    var talkBar: TalkBarState {
+        switch talk.phase {
+        case .holding: return .holding
+        case .tapped: return .tapped
+        case .sending: return .sending
+        case .ready: break
+        }
+        if !isOnline { return .offline }
+        if limitReached { return .dailyLimit }
+        if talk.permission == .denied { return .micOff }
+        return .ready
     }
 
     /// A new question can go now: online, under the day's limit, and nothing on its way.
@@ -213,7 +299,7 @@ final class ChatModel {
     func problem(for entry: ChatEntry) -> EntryProblem? {
         guard case .failed(let failure) = entry.status else { return nil }
         // Under the last question, the chat's own note already says it, in the same place.
-        if entry.id == entries.last?.id, note != nil { return nil }
+        if entry.id == entries.last?.id, note?.stopsQuestions == true { return nil }
         switch failure {
         case .notSignedIn: return .notSignedIn
         case .badReply: return .badReply(canRetry: canStartQuestion)
@@ -230,7 +316,80 @@ final class ChatModel {
 
     func select(_ member: AIMember) {
         guard members.contains(member) else { return }
+        if member != selected { listen.stop() }
         selected = member
+    }
+
+    // MARK: Talking (ticket 5.1)
+
+    /// The finger touches the talk bar. Any answer being read aloud stops.
+    func talkPressed() {
+        guard talkBar.isOn else { return }
+        listen.stop()
+        talk.press()
+    }
+
+    /// The finger lifts. `inside` is false when it slid off the bar.
+    func talkReleased(inside: Bool) {
+        talk.release(inside: inside)
+    }
+
+    /// A tap as VoiceOver does it: the first starts, the second sends.
+    func talkTapped() {
+        guard talkBar.isOn else { return }
+        listen.stop()
+        talk.tap()
+    }
+
+    /// The X on the talk bar.
+    func cancelTalking() {
+        talk.cancel()
+    }
+
+    /// The keyboard button opens the typing bar; the mic button goes back to the talk bar.
+    func show(_ mode: InputMode) {
+        if mode == .type { talk.cancel() }
+        inputMode = mode
+    }
+
+    /// The chat closes or the app goes to the background: recording and reading aloud stop.
+    func pause() {
+        talk.cancel()
+        listen.stop()
+    }
+
+    /// The heard question goes into the chat, like a typed one. A question asked while
+    /// an answer is on its way waits for it, because answers come one at a time.
+    private func askSpoken(_ heard: HeardQuestion) async {
+        await request?.value
+        guard canStartQuestion else { return }
+        let text = heard.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(utf16: ServerLimits.question)
+        start(text, line: quotedLine, spokenLanguage: heard.language)
+        quotedLine = nil
+    }
+
+    private func reachedDailyLimit() {
+        dailyLimit.reached()
+        limitReached = true
+    }
+
+    // MARK: Listen (ticket 5.2)
+
+    func listenState(of entry: ChatEntry) -> ListenState {
+        listen.state(of: entry.id)
+    }
+
+    /// Why the voice of this answer didn't play, if it didn't.
+    func voiceProblem(for entry: ChatEntry) -> VoiceProblem? {
+        listen.problems[entry.id]
+    }
+
+    /// Listen or Stop under an answer. It reads the own-script copy, in the member's voice.
+    func listen(to entry: ChatEntry) {
+        guard let answer = entry.answer, !answer.voiceText.isBlank else { return }
+        // The voice would be recorded too.
+        talk.cancel()
+        listen.tap(entry.id, text: answer.voiceText, language: answer.language, voice: selected.voice)
     }
 
     // MARK: Asking
@@ -239,6 +398,7 @@ final class ChatModel {
     /// Runs once; the chat screen calls it each time it shows.
     func load() async {
         limitReached = dailyLimit.isReached
+        talk.refreshPermission()
         guard !isLoaded else { return }
         isLoaded = true
         startReadingBook()
@@ -280,8 +440,8 @@ final class ChatModel {
         await lastSave?.value
     }
 
-    private func start(_ question: String, line: BookPassage?) {
-        let entry = ChatEntry(question: question, line: line)
+    private func start(_ question: String, line: BookPassage?, spokenLanguage: AILanguage? = nil) {
+        let entry = ChatEntry(question: question, line: line, spokenLanguage: spokenLanguage)
         chats[selected, default: []].append(entry)
         run(entry.id, for: selected)
     }
@@ -305,6 +465,7 @@ final class ChatModel {
                         reachedChapter: reached,
                         selectedLine: question.line,
                         history: history,
+                        spokenLanguage: question.spokenLanguage,
                         wantsOverview: AIMember.firstSuggestions.contains(question.question)
                     ),
                     in: book
@@ -313,8 +474,7 @@ final class ChatModel {
             } catch {
                 let failure = ChatFailure(AppError.from(error))
                 if failure == .dailyLimit {
-                    dailyLimit.reached()
-                    limitReached = true
+                    reachedDailyLimit()
                 }
                 Self.log.error("No answer for \(self.book.id, privacy: .public): \(error)")
                 status = .failed(failure)

@@ -8,6 +8,9 @@ struct ChatEntryView: View {
     let lookingText: String
     let closedChapterText: String?
     let problem: EntryProblem?
+    let listen: ListenState
+    let voiceProblem: VoiceProblem?
+    let onListen: () -> Void
     let onRetry: () -> Void
 
     var body: some View {
@@ -26,7 +29,13 @@ struct ChatEntryView: View {
                     ProblemStrip(problem: problem, onRetry: onRetry)
                 }
             case .answered(let answer):
-                AnswerView(answer: answer, closedChapterText: closedChapterText)
+                AnswerView(
+                    answer: answer,
+                    closedChapterText: closedChapterText,
+                    listen: listen,
+                    voiceProblem: voiceProblem,
+                    onListen: onListen
+                )
             }
         }
     }
@@ -69,11 +78,16 @@ private struct MyMessage: View {
     }
 }
 
-/// The answer: plain `ink` text, then the chapter and the quoted line, or "No spoiler".
-/// The Listen button (ticket 5.2) goes to the right of the strip.
+/// The answer: plain `ink` text, then the chapter and the quoted line, or "No spoiler",
+/// with the Listen button on the right. At the accessibility text sizes, Listen goes under the strip.
 private struct AnswerView: View {
     let answer: MemberAnswer
     let closedChapterText: String?
+    let listen: ListenState
+    let voiceProblem: VoiceProblem?
+    let onListen: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.insideAnswer) {
@@ -84,18 +98,113 @@ private struct AnswerView: View {
                 .padding(.horizontal, Spacing.screenEdge)
                 .textSelection(.enabled)
 
-            switch answer.kind {
-            case .answer:
-                if let quote = answer.quote {
-                    AnswerStrip(title: "Chapter \(quote.chapter)", text: quoted(quote.text), fill: .bookYellow, ink: .onYellow)
-                        .accessibilityLabel("From Chapter \(quote.chapter): \(quote.text)")
-                }
-            case .spoiler:
-                AnswerStrip(title: "No spoiler", text: closedChapterText, fill: .quiet, ink: .ink)
-            case .notFound:
+            stripAndListen
+
+            switch voiceProblem {
+            case .notWorking:
+                NoteStrip(icon: "exclamationmark.triangle.fill", text: ChatWords.voiceFailed)
+            case .usedUp:
+                NoteStrip(icon: "cup.and.saucer.fill", text: ChatWords.voiceUsedUp)
+            case nil:
                 EmptyView()
             }
         }
+    }
+
+    private var stripAndListen: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: Spacing.insideAnswer))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        return layout {
+            strip
+            if canListen {
+                ListenButton(state: listen, action: onListen)
+                    .padding(.trailing, Spacing.screenEdge)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    @ViewBuilder
+    private var strip: some View {
+        switch answer.kind {
+        case .answer:
+            if let quote = answer.quote {
+                AnswerStrip(title: "Chapter \(quote.chapter)", text: quoted(quote.text), fill: .bookYellow, ink: .onYellow, trailing: stripTrailing)
+                    .accessibilityLabel("From Chapter \(quote.chapter): \(quote.text)")
+            } else {
+                Spacer(minLength: 0)
+            }
+        case .spoiler:
+            AnswerStrip(title: "No spoiler", text: closedChapterText, fill: .quiet, ink: .ink, trailing: stripTrailing)
+        case .notFound:
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Next to Listen, the strip needs no edge of its own.
+    private var stripTrailing: CGFloat {
+        canListen && !dynamicTypeSize.isAccessibilitySize ? 0 : Spacing.screenEdge
+    }
+
+    private var canListen: Bool { !answer.voiceText.isBlank }
+}
+
+/// Listen, Loading… or Stop (DESIGN.md, AI chat, "Listen button").
+/// It never gets narrower than with "Listen", so the strip next to it doesn't move.
+private struct ListenButton: View {
+    let state: ListenState
+    let action: () -> Void
+
+    @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 14
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                // Holds the width of "Listen" in every state.
+                label(icon: "play.fill", text: "Listen").hidden()
+                switch state {
+                case .ready: label(icon: "play.fill", text: "Listen")
+                case .loading: Text("Loading…")
+                case .playing: label(icon: "stop.fill", text: "Stop")
+                }
+            }
+        }
+        .buttonStyle(ListenStyle())
+        .paperLoading(state == .loading)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private func label(icon: String, text: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon)
+                .font(.system(size: iconSize, weight: .bold))
+            Text(text)
+        }
+    }
+
+    private var accessibilityText: String {
+        switch state {
+        case .ready: "Listen to the answer"
+        case .loading: "Loading the voice"
+        case .playing: "Stop the voice"
+        }
+    }
+}
+
+/// A normal paper button, with less room at the sides than other buttons, as drawn.
+private struct ListenStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .textStyle(.button)
+            .foregroundStyle(Color.onColor)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minWidth: Spacing.minTouch, minHeight: Size.buttonHeight)
+            .background(PaperShape(.button).fill(Color.blueButton))
+            .contentShape(PaperShape(.button))
+            .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
 
@@ -105,6 +214,7 @@ private struct AnswerStrip: View {
     let text: String?
     let fill: Color
     let ink: Color
+    var trailing: CGFloat = Spacing.screenEdge
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -122,7 +232,7 @@ private struct AnswerStrip: View {
         .padding(.trailing, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PaperShape(.stripFromLeft).fill(fill))
-        .padding(.trailing, Spacing.screenEdge)
+        .padding(.trailing, trailing)
         .accessibilityElement(children: .combine)
     }
 
@@ -160,6 +270,8 @@ private struct ProblemStrip: View {
 /// The chat's own note strip, where the next answer would be.
 struct ChatNoteStrip: View {
     let note: ChatNote
+    /// "Open Settings", for the microphone.
+    var openSettings: () -> Void = {}
 
     var body: some View {
         switch note {
@@ -167,6 +279,14 @@ struct ChatNoteStrip: View {
             NoteStrip(icon: "wifi.slash", text: ChatWords.offline)
         case .dailyLimit:
             NoteStrip(icon: "cup.and.saucer.fill", text: ChatWords.dailyLimit)
+        case .micOff:
+            NoteStrip(icon: "mic.slash.fill", text: ChatWords.micOff, buttonTitle: "Open Settings") {
+                openSettings()
+            }
+        case .heardNothing:
+            NoteStrip(icon: "mic.fill", text: ChatWords.heardNothing)
+        case .talkDidntWork:
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: ChatWords.talkDidntWork)
         }
     }
 }
@@ -219,6 +339,13 @@ enum ChatWords {
     /// An upgrade button joins this later, with the paywall (ticket 11.4).
     static let dailyLimit = "You’ve asked all \(ServerLimits.dailyQuestions) questions for today. More come tomorrow."
     static let placeholder = "Ask in your language"
+    static let micOff = "To talk, turn on the microphone."
+    static let heardNothing = "I didn’t hear anything. Please try again."
+    /// Not drawn. Agreed with Uday (via the manager, 25 Dec).
+    static let talkDidntWork = "That didn’t work. Please try again."
+    static let voiceFailed = "The voice isn’t working. You can still read the answer."
+    /// The server's spoken replies for the day are used up. Not drawn; Uday's words (via the manager, 25 Dec).
+    static let voiceUsedUp = "Spoken replies are used up for today. You can still read the answer."
 }
 
 /// Stacks its parts at one width: as wide as the widest one needs, at least `minWidth`,

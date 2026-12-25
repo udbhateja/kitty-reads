@@ -2,7 +2,7 @@ import Foundation
 
 /// The input limits of our Edge Functions, in one place.
 /// Numbers match `supabase/functions/translate-question/index.ts`, `ask/index.ts`,
-/// `_shared/server.ts` and `_shared/voice.ts`. Don't change one side without the other.
+/// `_shared/server.ts`, `_shared/voice.ts` and `hear-question/index.ts`. Don’t change one side without the other.
 ///
 /// The server counts with JavaScript's `.length`, which is UTF-16 code units, not letters.
 /// One Devanagari letter can be 2 to 4 of them. Use `utf16Length` and `prefix(utf16:)`.
@@ -20,6 +20,10 @@ nonisolated enum ServerLimits {
     static let passages = 10
     /// `MAX_VOICE_TEXT`: the longest reply the voice reads (SPEC.md: spoken replies up to 1,000 characters).
     static let voiceText = 1000
+    /// `MAX_AUDIO_BYTES` in hear-question: the biggest recording it takes.
+    static let audioBytes = 1_000_000
+    /// The longest spoken question, in seconds (SPEC.md: voice questions up to 30 seconds).
+    static let voiceSeconds: TimeInterval = 30
     /// Questions a reader can ask in one day: `LIMITS.translate.user` and `LIMITS.ask.user`
     /// in `supabase/functions/_shared/server.ts`. Each question uses one of each.
     static let dailyQuestions = 50

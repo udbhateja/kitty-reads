@@ -1,7 +1,8 @@
 // POST /functions/v1/speak-answer
 // Reads an answer aloud. Each call costs money, so the app keeps the audio for replays.
 //
-// In:  { text, language } - the `voiceText` from ask, and the language it is in
+// In:  { text, language, voice? } - the `voiceText` from ask, the language it is in,
+//      and the AI member's voice (one of VOICES; shubh when left out)
 // Out: { audio } - an MP3 file in base64
 
 import { isLanguage, isOwnLetters } from "../_shared/languages.ts";
@@ -11,8 +12,9 @@ import { MAX_VOICE_TEXT } from "../_shared/voice.ts";
 
 // Bulbul v3, because each of its voices speaks all our languages. The v4 voices don't.
 const MODEL = "bulbul:v3";
-// Sarvam's standard voice for now. We pick the real one when we name the AI members.
-const VOICE = "shubh";
+// One voice for each AI member (SPEC.md): Margo, Quill, Paige.
+const VOICES = ["ishita", "shubh", "priya"];
+const DEFAULT_VOICE = "shubh";
 
 serveJson(async (input, userId) => {
   const body = object(input, "body");
@@ -20,6 +22,8 @@ serveJson(async (input, userId) => {
   if (!isLanguage(language)) throw new HttpError(400, "bad_language");
   const words = text(body.text, "text", MAX_VOICE_TEXT);
   if (!isOwnLetters(words, language)) throw new HttpError(400, "bad_text");
+  const voice = body.voice ?? DEFAULT_VOICE;
+  if (typeof voice !== "string" || !VOICES.includes(voice)) throw new HttpError(400, "bad_voice");
 
   await takeAIUse(userId, "speak");
 
@@ -27,7 +31,7 @@ serveJson(async (input, userId) => {
     text: words,
     language_code: language,
     model: MODEL,
-    speaker: VOICE,
+    speaker: voice,
     output_audio_codec: "mp3",
     enable_preprocessing: true, // says years and numbers the right way
   });

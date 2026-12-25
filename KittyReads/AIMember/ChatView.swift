@@ -2,14 +2,15 @@ import SwiftUI
 
 /// The AI member chat (SPEC.md, screen 4; DESIGN.md, AI chat).
 ///
-/// Typing only for now. The talk bar and mic button (ticket 5.1) and the Listen button
-/// (ticket 5.2) come later, in the places the design shows.
+/// At the bottom, the talk bar (ticket 5.1) or the typing bar. Each answer has a Listen button (ticket 5.2).
 struct ChatView: View {
     let model: ChatModel
 
     @State private var network = NetworkMonitor()
     @FocusState private var isTyping: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -26,7 +27,7 @@ struct ChatView: View {
                 ChatHeader(
                     member: model.selected,
                     chapter: model.reachedChapter,
-                    isThinking: model.isThinking,
+                    isThinking: model.isThinking || model.isSpeaking,
                     isSmall: isHeaderSmall,
                     hasTornEdge: hasTornEdge
                 ) {
@@ -46,7 +47,25 @@ struct ChatView: View {
             if let line = model.quotedLine {
                 QuotedLineStrip(line: line) { model.quotedLine = nil }
             }
-            TypingBar(model: model, isTyping: $isTyping)
+            switch model.inputMode {
+            case .talk:
+                TalkBar(
+                    state: model.talkBar,
+                    onPress: { model.talkPressed() },
+                    onRelease: { model.talkReleased(inside: $0) },
+                    onTap: { model.talkTapped() },
+                    onCancel: { model.cancelTalking() },
+                    onKeyboard: {
+                        model.show(.type)
+                        isTyping = true
+                    }
+                )
+            case .type:
+                TypingBar(model: model, isTyping: $isTyping) {
+                    isTyping = false
+                    model.show(.talk)
+                }
+            }
         }
         .background(Color.page)
         .toolbar(.hidden, for: .navigationBar)
@@ -54,7 +73,18 @@ struct ChatView: View {
         .task { await network.watch() }
         .onAppear {
             // Opened with a selected line: ready to type the question.
-            if model.quotedLine != nil { isTyping = true }
+            if model.quotedLine != nil {
+                model.show(.type)
+                isTyping = true
+            }
+        }
+        .onDisappear { model.pause() }
+        .onChange(of: scenePhase) {
+            switch scenePhase {
+            case .active: model.talk.refreshPermission() // back from Settings
+            case .background: model.pause()
+            default: break
+            }
         }
         .onChange(of: network.isOnline, initial: true) {
             model.isOnline = network.isOnline && !Self.demoOffline
@@ -80,7 +110,10 @@ struct ChatView: View {
                             entry: entry,
                             lookingText: model.lookingText,
                             closedChapterText: model.closedChapterText,
-                            problem: model.problem(for: entry)
+                            problem: model.problem(for: entry),
+                            listen: model.listenState(of: entry),
+                            voiceProblem: model.voiceProblem(for: entry),
+                            onListen: { model.listen(to: entry) }
                         ) {
                             model.retry(entry.id)
                         }
@@ -88,7 +121,11 @@ struct ChatView: View {
                     }
 
                     if let note = model.note {
-                        ChatNoteStrip(note: note)
+                        ChatNoteStrip(note: note) {
+                            if let settings = URL(string: UIApplication.openSettingsURLString) {
+                                openURL(settings)
+                            }
+                        }
                     }
 
                     if !model.suggestions.isEmpty {
@@ -127,7 +164,8 @@ struct ChatView: View {
         case .answered: "answered"
         case nil: "none"
         }
-        return "\(model.entries.count)-\(status)-\(String(describing: model.note))"
+        let voiceProblem = model.entries.last.flatMap(model.voiceProblem(for:))
+        return "\(model.entries.count)-\(status)-\(String(describing: model.note))-\(String(describing: voiceProblem))"
     }
 
     private static let end = "end"
@@ -141,14 +179,29 @@ struct ChatView: View {
     }
 }
 
-/// The `quiet` field ("Ask in your language") and the pink "Ask".
-/// The mic button (ticket 5.1) goes to the left of the field.
+/// The mic button, the `quiet` field ("Ask in your language") and the pink "Ask".
 private struct TypingBar: View {
     let model: ChatModel
     var isTyping: FocusState<Bool>.Binding
+    /// The mic button: back to the talk bar.
+    let onTalk: () -> Void
+
+    @ScaledMetric(relativeTo: .title3) private var micSize: CGFloat = 26
 
     var body: some View {
         HStack(alignment: .center, spacing: 0) {
+            Button(action: onTalk) {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: micSize, weight: .bold))
+                    .foregroundStyle(Color.onColor)
+                    .frame(width: 64)
+                    .frame(maxHeight: .infinity)
+                    .background(Color.blueButton)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Talk instead")
+
             ZStack(alignment: .topLeading) {
                 // Our own placeholder, because the field's own one doesn't wrap with large text.
                 if model.draft.isEmpty {
@@ -250,7 +303,9 @@ private struct AskStyle: ButtonStyle {
             reachedChapter: 2,
             answers: FakeAnswerService(delay: .seconds(2)),
             loadIndex: { _ in FakeAnswerService.sampleBook },
-            store: ChatStore(folder: .temporaryDirectory.appending(path: "chat-preview-3"))
+            store: ChatStore(folder: .temporaryDirectory.appending(path: "chat-preview-3")),
+            voice: FakeVoiceService(delay: .seconds(1)),
+            recorder: FakeVoiceRecorder()
         ))
     }
 }
@@ -263,7 +318,9 @@ private struct AskStyle: ButtonStyle {
             reachedChapter: 12,
             answers: FakeAnswerService(delay: .seconds(2)),
             loadIndex: { _ in FakeAnswerService.sampleBook },
-            store: ChatStore(folder: .temporaryDirectory.appending(path: "chat-preview-1"))
+            store: ChatStore(folder: .temporaryDirectory.appending(path: "chat-preview-1")),
+            voice: FakeVoiceService(delay: .seconds(1)),
+            recorder: FakeVoiceRecorder()
         ))
     }
 }
