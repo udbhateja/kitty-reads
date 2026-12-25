@@ -239,7 +239,7 @@ private struct LoginNameBar: View {
     return LoginView(model: model)
         .task {
             await backend.setSignInError(.server(status: 500))
-            await model.checkUser()
+            model.userChanged(to: nil)
             await model.submit()
         }
 }

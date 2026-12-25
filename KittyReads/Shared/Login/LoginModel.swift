@@ -38,10 +38,21 @@ final class LoginModel {
     /// "Continue" needs a name, not only spaces, and internet.
     var canContinue: Bool { !trimmedName.isEmpty && !isOffline && !isSaving }
 
-    /// Runs once at launch.
-    func checkUser() async {
-        guard phase == .checking else { return }
-        phase = await auth.currentUserID() == nil ? .typing : .signedIn
+    /// Runs as long as the app. Shows Login when the phone has no user,
+    /// and brings it back if the session ends.
+    func followUser() async {
+        for await user in await auth.userChanges() {
+            userChanged(to: user)
+        }
+    }
+
+    func userChanged(to user: UUID?) {
+        if user != nil {
+            phase = .signedIn
+        } else if phase == .checking || phase == .signedIn {
+            // Not while a name is being saved, or after it didn't work.
+            phase = .typing
+        }
     }
 
     /// "Continue", the keyboard's Continue key and "Try again".

@@ -5,7 +5,12 @@ import Foundation
 ///   let fake = FakeBackend()
 ///   await fake.setReply(for: "ask", data: Data(#"{"answer":"..."}"#.utf8))
 actor FakeBackend: Backend {
-    private var userID: UUID?
+    private var userID: UUID? {
+        didSet {
+            for watcher in watchers { watcher.yield(userID) }
+        }
+    }
+    private var watchers: [AsyncStream<UUID?>.Continuation] = []
     private var replies: [String: [Result<Data, Error>]] = [:]
     private(set) var calls: [String] = []
     /// The JSON body of each call, in order, with its function name.
@@ -30,6 +35,13 @@ actor FakeBackend: Backend {
     }
 
     func currentUserID() async -> UUID? { userID }
+
+    func userChanges() async -> AsyncStream<UUID?> {
+        let (users, continuation) = AsyncStream.makeStream(of: UUID?.self)
+        continuation.yield(userID)
+        watchers.append(continuation)
+        return users
+    }
 
     /// Makes the next guest logins fail with `error`. Nil works again.
     func setSignInError(_ error: AppError?) {

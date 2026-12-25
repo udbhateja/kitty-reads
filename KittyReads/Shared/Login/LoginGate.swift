@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shows Login when the phone has no user yet, else the app.
+/// Shows Login when the phone has no user, else the app. Login comes back if the session ends.
 struct LoginGate<Content: View>: View {
     @State private var model: LoginModel
     @State private var network: NetworkMonitor
@@ -25,6 +25,6 @@ struct LoginGate<Content: View>: View {
                 content
             }
         }
-        .task { await model.checkUser() }
+        .task { await model.followUser() }
     }
 }
