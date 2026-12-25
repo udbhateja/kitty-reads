@@ -5,6 +5,8 @@ import SwiftUI
 struct ShelfBookRow: View {
     let book: ShelfBook
     let onOpen: () -> Void
+    /// VoiceOver's "Remove" on the row. It asks first, like the swipe.
+    let onRemove: () -> Void
 
     var body: some View {
         Button(action: onOpen) {
@@ -44,6 +46,7 @@ struct ShelfBookRow: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(voiceOverText)
         .accessibilityAction(.default, onOpen)
+        .accessibilityAction(named: "Remove", onRemove)
     }
 
     private var voiceOverText: String {

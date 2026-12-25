@@ -33,11 +33,13 @@ struct ChapterListView: View {
         .background(Color.page)
         .overlay {
             if let skip {
-                SkipMessage(
-                    offer: skip,
+                PaperMessage(
+                    title: skip.title,
                     text: skip.text(inClub: model.inClub, aiMemberCount: model.aiMemberCount),
-                    onGo: { go(to: skip.to) },
-                    onStay: { show(nil) }
+                    mainButton: skip.goButton,
+                    otherButton: skip.stayButton,
+                    onMain: { go(to: skip.to) },
+                    onOther: { show(nil) }
                 )
                 .transition(.move(edge: .bottom))
             }
@@ -205,74 +207,5 @@ private struct ChapterListRow: View {
         case .read: .blueSmall
         case .later: .inkSoft
         }
-    }
-}
-
-/// "Go to Chapter 5?" over the chapter list (DESIGN.md, Reader, Skip message).
-/// A `quiet` paper piece at the bottom with a torn edge and a paper shadow on top.
-/// A tap outside means stay. The list behind it doesn't change.
-private struct SkipMessage: View {
-    let offer: SkipOffer
-    let text: String
-    let onGo: () -> Void
-    let onStay: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            // A tap outside the message means stay.
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onStay)
-                .accessibilityHidden(true)
-
-            // With very large text, the message scrolls.
-            ViewThatFits(in: .vertical) {
-                content
-                ScrollView { content }
-            }
-            .background {
-                TornEdge(side: .top)
-                    .fill(Color.quiet)
-                    .compositingGroup()
-                    .shadow(color: .paperShadow, radius: 0, x: 0, y: -Size.shadowOffset)
-                    .padding(.top, -TornEdge.depth)
-                    .ignoresSafeArea(edges: .bottom)
-            }
-            .padding(.top, 80)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape) { onStay() }
-    }
-
-    private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(offer.title)
-                .textStyle(.screenTitle)
-                .foregroundStyle(Color.ink)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 8)
-
-            Text(text)
-                .textStyle(.suggestion)
-                .foregroundStyle(Color.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 18)
-
-            Button(action: onGo) {
-                Text(offer.goButton).frame(maxWidth: .infinity, minHeight: 40)
-            }
-            .buttonStyle(.paper(.main))
-
-            Button(action: onStay) {
-                Text(offer.stayButton).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.paper(.outlined))
-            .padding(.top, 10)
-        }
-        .padding(.top, 12)
-        .padding(.bottom, 30)
-        .padding(.horizontal, Spacing.screenEdge)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

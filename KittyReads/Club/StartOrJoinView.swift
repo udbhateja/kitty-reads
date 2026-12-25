@@ -391,6 +391,8 @@ private struct JoinClubTab: View {
 
 #if DEBUG
 private struct PreviewShelf: BookShelf {
+    func remove(_ book: ShelfBook) async throws {}
+
     func books() async throws -> [ShelfBook] {
         [
             ShelfBook(id: "gutenberg-2852", title: "The Hound of the Baskervilles", author: "Arthur Conan Doyle", file: .temporaryDirectory),

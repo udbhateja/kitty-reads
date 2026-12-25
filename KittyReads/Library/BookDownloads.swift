@@ -41,6 +41,12 @@ final class BookDownloads {
         }
     }
 
+    /// A book was removed on Home, so its rows offer it again.
+    func removed(_ id: GutenbergBook.ID) {
+        guard tasks[id] == nil else { return }
+        states[id] = .notOnPhone
+    }
+
     /// "Download" and "Try again". A second tap while it downloads does nothing.
     func start(_ book: GutenbergBook) {
         guard tasks[book.id] == nil else { return }
