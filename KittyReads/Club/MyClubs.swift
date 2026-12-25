@@ -1,0 +1,97 @@
+import Foundation
+import Observation
+
+/// "My clubs" on Home, and creating or joining a club.
+///
+/// Shows the clubs saved on the phone first, then the server's list.
+/// With no internet the saved list stays, and `isFromPhone` is true.
+@MainActor
+@Observable
+final class MyClubs {
+    private(set) var clubs: [Club] = []
+    /// True while the list is the one saved on the phone, not the server's.
+    private(set) var isFromPhone = false
+    private(set) var isLoading = false
+    /// The short sentence for a note strip, or nil.
+    private(set) var errorMessage: String?
+
+    private let service: any ClubService
+    private let cache: ClubCache
+
+    init(service: any ClubService, cache: ClubCache) {
+        self.service = service
+        self.cache = cache
+    }
+
+    /// Call it from `.task` on Home, and again on pull to refresh.
+    func load() async {
+        if clubs.isEmpty, let saved = await savedClubs() {
+            clubs = saved
+            isFromPhone = true
+        }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let fresh = try await service.myClubs()
+            clubs = fresh
+            isFromPhone = false
+            errorMessage = nil
+            await save()
+        } catch {
+            errorMessage = message(for: error)
+        }
+    }
+
+    /// Makes a club for a free book and returns it, so the app can open its chat.
+    func create(name: String, bookTitle: String, gutenbergID: Int) async throws -> Club {
+        let club = try await service.createClub(name: name, bookTitle: bookTitle, gutenbergID: gutenbergID)
+        await add(club)
+        return club
+    }
+
+    /// Joins with a 6-letter code. A wrong code throws `ClubError.noClubWithCode`,
+    /// whose text is the line the Join screen shows.
+    func join(code: String) async throws -> Club {
+        let club = try await service.joinClub(code: code)
+        await add(club)
+        return club
+    }
+
+    /// For sign out: forget the clubs here and on the phone.
+    func clear() async {
+        clubs = []
+        do {
+            try await cache.removeAll()
+        } catch {
+            // Only saved copies. The next load writes over them anyway.
+        }
+    }
+
+    // MARK: Helpers
+
+    private func add(_ club: Club) async {
+        clubs.removeAll { $0.id == club.id }
+        clubs.insert(club, at: 0)
+        await save()
+    }
+
+    private func savedClubs() async -> [Club]? {
+        do {
+            return try await cache.clubs()
+        } catch {
+            return nil // A broken saved copy: just wait for the server.
+        }
+    }
+
+    private func save() async {
+        do {
+            try await cache.saveClubs(clubs)
+        } catch {
+            // The saved copy is only for offline. The screen is still right.
+        }
+    }
+
+    private func message(for error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? AppError.from(error).errorDescription ?? ""
+    }
+}
