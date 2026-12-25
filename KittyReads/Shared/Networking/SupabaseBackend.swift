@@ -17,6 +17,16 @@ final class SupabaseBackend: Backend {
         )
     }
 
+    /// The app's one connection to our server, so login, chat and clubs share one session.
+    static let app: SupabaseBackend = {
+        do {
+            return SupabaseBackend(config: try AppConfig.load())
+        } catch {
+            // Only a broken build gets here. AppSetupTests checks the settings.
+            fatalError(error.localizedDescription)
+        }
+    }()
+
     // MARK: AuthService
 
     func currentUserID() async -> UUID? {
