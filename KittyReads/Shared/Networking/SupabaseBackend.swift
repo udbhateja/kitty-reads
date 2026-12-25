@@ -54,10 +54,20 @@ final class SupabaseBackend: Backend {
             return try await fetchChecked(Reply.self, attempts: 1) {
                 try await functions.invoke(function, options: FunctionInvokeOptions(body: body))
             }
-        } catch let FunctionsError.httpError(code, _) {
-            throw code == 401 ? AppError.notSignedIn : AppError.server(status: code)
+        } catch let FunctionsError.httpError(code, data) {
+            throw Self.error(status: code, body: data)
         } catch {
             throw AppError.from(error)
         }
+    }
+
+    /// Our functions answer an error with `{ "error": code }`.
+    /// "bad_reply" means the AI's reply was bad twice, so the server gave up.
+    static func error(status: Int, body: Data) -> AppError {
+        struct ServerError: Decodable { let error: String }
+        if status == 401 { return .notSignedIn }
+        // A body that doesn't decode is still a server error, so nothing is lost here.
+        let code = try? JSONDecoder().decode(ServerError.self, from: body).error
+        return code == "bad_reply" ? .badReply : .server(status: status)
     }
 }

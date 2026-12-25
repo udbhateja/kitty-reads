@@ -8,6 +8,9 @@ actor FakeBackend: Backend {
     private var userID: UUID?
     private var replies: [String: [Result<Data, Error>]] = [:]
     private(set) var calls: [String] = []
+    /// The JSON body of each call, in order, with its function name.
+    /// For tests that check what would be sent to the server.
+    private(set) var sentBodies: [(function: String, body: Data)] = []
 
     init(signedIn: Bool = true) {
         userID = signedIn ? UUID() : nil
@@ -39,6 +42,7 @@ actor FakeBackend: Backend {
         as reply: Reply.Type
     ) async throws -> Reply {
         guard userID != nil else { throw AppError.notSignedIn }
+        sentBodies.append((function, try JSONEncoder().encode(body)))
         return try await fetchChecked(Reply.self, attempts: 1) {
             let data = try await self.nextReply(for: function)
             return try JSONDecoder().decode(Reply.self, from: data)
