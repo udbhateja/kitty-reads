@@ -7,6 +7,7 @@
 //      5 or 6 checked questions. The app shows 5; a 6th is a spare in case the app's own check drops one.
 //      The AI is asked for 7, so one bad question can be dropped without asking again.
 //      In other languages a second AI call checks each right choice against its line (check.ts).
+//      If it would leave fewer than 5, the questions the code checked are used instead.
 //
 // Questions and choices are in English letters. The quote is the book's own line, never the AI's words.
 // One quiz counts as one "ask" use, so it shares the 50 AI questions a day.
@@ -79,8 +80,11 @@ serveJson(async (input, userId) => {
     check: (json) => goodQuestions(json.questions, lines, language),
   });
   // In other languages a second AI check drops questions whose right choice is not really right.
-  const questions = await checkedByAI(made, language);
-  if (questions.length < NEEDED) throw new HttpError(502, "bad_reply");
+  // When it leaves fewer than 5, it is more likely wrong than the quiz (it once kept 0 of 7 good
+  // Hindi questions), so the quiz goes out as the code checked it, like when the check fails.
+  const checked = await checkedByAI(made, language);
+  if (checked.length < NEEDED) console.warn(JSON.stringify({ name: "quiz_check", kept: checked.length, used: "code_checked" }));
+  const questions = checked.length >= NEEDED ? checked : made;
   return { questions: questions.slice(0, MOST) };
 });
 

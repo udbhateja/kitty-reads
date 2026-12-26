@@ -13,7 +13,9 @@ const STARTS = /(^|[.!?…:;\n"'‘“(\[])\s*$/u;
 const NOT_NAMES = new Set(
   ("english hindi bengali tamil telugu kannada malayalam marathi gujarati punjabi odia chapter chapters " +
     "monday tuesday wednesday thursday friday saturday sunday january february march april june july " +
-    "august september october november december god")
+    "august september october november december god " +
+    // Titles on their own: "Doctor ne kaha" is Dr. Mortimer, whom the book calls "Dr.".
+    "doctor mister madam madame sir lady lord miss inspector captain colonel professor")
     .split(" "),
 );
 
