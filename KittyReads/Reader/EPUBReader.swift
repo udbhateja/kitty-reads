@@ -9,7 +9,8 @@ import WebKit
 /// `ink` on `page`, scrolling. Text grows with the iPhone's text size, and with "Aa".
 ///
 /// A sideways flick turns to the next file only at the end of a page, and back only at
-/// its top. Anywhere else the page nudges and stays (ticket 3.4).
+/// its top. Anywhere else the page nudges and stays (ticket 3.4). Into a chapter already
+/// reached, the flick turns from anywhere on the page (ticket 3.6).
 ///
 /// Tells `onMove` about every new place, after each page turn or scroll, `onBottom`
 /// about the bottom of the screen, so the quiz knows when a chapter is finished, and
@@ -40,6 +41,9 @@ struct EPUBReader: UIViewControllerRepresentable {
     /// A tapped link in the book. `ahead` as in `ReaderModel.followsLink`.
     /// Returns true when the page should go there now.
     var onLink: (_ href: String, _ ahead: Int?) -> Bool = { _, _ in true }
+    /// Whether a flick may turn to the file `href` from anywhere on the page, not only at
+    /// its end or top. `ReaderModel.turnsFreely(to:)` decides.
+    var turnsFreely: (_ href: String) -> Bool = { _ in false }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -65,6 +69,7 @@ struct EPUBReader: UIViewControllerRepresentable {
         coordinator.followsReading = followsReading
         coordinator.onRead = onRead
         coordinator.onLink = onLink
+        coordinator.turnsFreely = turnsFreely
         do {
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
@@ -101,6 +106,7 @@ struct EPUBReader: UIViewControllerRepresentable {
         coordinator.followsReading = followsReading
         coordinator.onRead = onRead
         coordinator.onLink = onLink
+        coordinator.turnsFreely = turnsFreely
         guard let navigator = controller as? EPUBNavigatorViewController else { return }
 
         if insets != coordinator.insets {
@@ -142,6 +148,7 @@ struct EPUBReader: UIViewControllerRepresentable {
         var followsReading: (String) -> Bool = { _ in false }
         var onRead: (String, Int, [String]) -> Void = { _, _, _ in }
         var onLink: (String, Int?) -> Bool = { _, _ in true }
+        var turnsFreely: (String) -> Bool = { _ in false }
         var look: BookLook?
         var insets = ReaderInsets(chapterStart: 0, other: ReaderInsets.gapUnderHeader)
         var lastJump: Int?
@@ -224,24 +231,13 @@ struct EPUBReader: UIViewControllerRepresentable {
         // MARK: Flicks
 
         /// Turns to the next file when the end of this one shows, and to the previous one
-        /// when its top shows. Anywhere else the flick is a slip while scrolling: the page
-        /// nudges, and nothing is unlocked.
+        /// when its top shows. Into a file `turnsFreely` allows, it turns from anywhere.
+        /// Anywhere else the flick is a slip while scrolling: the page nudges, and nothing
+        /// is unlocked.
         private func flicked(_ flick: Flick) {
             // A finger pulling a text selection's handle is not a flick.
             guard let navigator, !isTurning, navigator.currentSelection == nil else { return }
             let forward = (flick == .left) == (navigator.presentation.readingProgression == .ltr)
-            let edges = pages.edgesOnScreen
-            guard forward ? edges.end : edges.top else {
-                nudge(flick)
-                return
-            }
-            turn(forward: forward, after: flick)
-        }
-
-        /// Goes to the next file's start, or the previous file's end. Not Readium's
-        /// `goForward`, because with `go(to:)` `didJumpTo` tells the app where it landed.
-        private func turn(forward: Bool, after flick: Flick) {
-            guard let navigator else { return }
             let files = navigator.publication.readingOrder
             guard let file = pages.fileOnScreen,
                   let here = files.firstIndex(where: { ReadiumBookOpener.href($0.url()) == file }),
@@ -251,6 +247,20 @@ struct EPUBReader: UIViewControllerRepresentable {
                 return
             }
             let next = files[here + (forward ? 1 : -1)]
+            // Into a chapter already reached, from anywhere on the page (ticket 3.6).
+            let edges = pages.edgesOnScreen
+            let atEdge = forward ? edges.end : edges.top
+            guard atEdge || turnsFreely(ReadiumBookOpener.href(next.url())) else {
+                nudge(flick)
+                return
+            }
+            turn(to: next, forward: forward, after: flick)
+        }
+
+        /// Goes to the next file's start, or the previous file's end. Not Readium's
+        /// `goForward`, because with `go(to:)` `didJumpTo` tells the app where it landed.
+        private func turn(to next: ReadiumShared.Link, forward: Bool, after flick: Flick) {
+            guard let navigator else { return }
             let place = Locator(
                 href: next.url(),
                 mediaType: next.mediaType ?? .xhtml,

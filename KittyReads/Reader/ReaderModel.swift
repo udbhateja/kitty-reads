@@ -239,6 +239,24 @@ final class ReaderModel {
         go(toChapter: nextChapter)
     }
 
+    // MARK: Flicks
+
+    /// Whether a sideways flick may turn to the file `href` from anywhere on the page
+    /// (ticket 3.6). True when going there unlocks nothing: its chapter is already reached.
+    /// Else the flick turns only at the end of the page, so a slip mid-page unlocks nothing.
+    ///
+    /// The flick turns files, not chapters. In a file that holds several of the book's
+    /// chapters, like Pride and Prejudice, a later file of the reached chapter counts only
+    /// when the reader has read that far (`ChapterProgress.spot`).
+    func turnsFreely(to href: String) -> Bool {
+        guard let chapters, let chapter = chapters.chapter(at: href) else { return false }
+        if chapter < progress.reached { return true }
+        guard chapter == progress.reached else { return false }
+        guard let file = chapters.sharedFile(at: href) else { return true }
+        let firstOrder = ChapterProgress.Spot.order(file: file, paragraph: 0)
+        return file == chapters.chapters[chapter - 1].startFile || firstOrder <= progress.spot?.order ?? -1
+    }
+
     // MARK: Chapter list
 
     /// The skip message for a tapped chapter, or nil when it is already reached

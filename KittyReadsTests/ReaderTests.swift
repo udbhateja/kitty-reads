@@ -321,6 +321,76 @@ struct ReaderModelTests {
         #expect(reader.jump?.link == "h-0.xhtml#c2")
     }
 
+    @Test func aFlickIntoAReachedChapterTurnsFromAnywhere() async {
+        let reader = model()
+        await reader.open()
+        reader.go(toChapter: 3)
+        reader.moved(to: place("ch1.xhtml", 0.5))
+
+        // Reached up to 3, back on 1: on and back, from anywhere. Chapter 3 isn't finished.
+        #expect(reader.turnsFreely(to: "ch2.xhtml"))
+        #expect(reader.turnsFreely(to: "ch3.xhtml"))
+        #expect(reader.turnsFreely(to: "title.xhtml"))
+        // The license counts as the last chapter. Pages left out, or not in the book, only at the edge.
+        #expect(reader.turnsFreely(to: "license.xhtml"))
+        #expect(!reader.turnsFreely(to: "contents.xhtml"))
+        #expect(!reader.turnsFreely(to: "somewhere-else.xhtml"))
+    }
+
+    /// Bug B1: a flick mid-chapter towards a chapter not reached must not unlock it.
+    @Test func aFlickIntoAChapterNotReachedTurnsOnlyAtTheEnd() async {
+        let reader = model()
+        await reader.open()
+        reader.moved(to: place("ch1.xhtml", 0.5))
+
+        #expect(!reader.turnsFreely(to: "ch2.xhtml"))
+        #expect(!reader.turnsFreely(to: "ch3.xhtml"))
+        #expect(reader.reachedChapter == 1)
+
+        reader.go(toChapter: 2)
+        #expect(reader.turnsFreely(to: "ch2.xhtml"))
+        #expect(!reader.turnsFreely(to: "ch3.xhtml"))
+    }
+
+    @Test func aFlickCountsFilesInABookWithSeveralChaptersInAFile() async {
+        let reader = model(opener: SharedFileOpener())
+        await reader.open()
+        reader.moved(to: place("h-0.xhtml", 0.2))
+        // h-1 is the next file, and the next chapter: not reached.
+        #expect(!reader.turnsFreely(to: "h-1.xhtml"))
+
+        reader.moved(to: place("h-1.xhtml", 0.1))
+        reader.moved(to: place("h-0.xhtml", 0.5))
+        #expect(reader.turnsFreely(to: "h-1.xhtml"))
+        #expect(reader.turnsFreely(to: "h-0.xhtml"))
+    }
+
+    @Test func aLaterFileOfAReachedChapterTurnsFreelyOnlyAsFarAsRead() async {
+        // Chapter 1 has I and II in h-0, and goes on in h-0b, which has no entry of its own.
+        struct Opener: BookOpener {
+            func open(_ file: URL) async throws -> OpenedBook {
+                OpenedBook(chapters: BookChapters(
+                    readingOrder: ["h-0.xhtml", "h-0b.xhtml", "h-1.xhtml"],
+                    tableOfContents: [
+                        .init(title: "I.", href: "h-0.xhtml#c1"),
+                        .init(title: "II.", href: "h-0.xhtml#c2"),
+                        .init(title: "III.", href: "h-1.xhtml#c3"),
+                    ],
+                    bookTitle: nil
+                ), publication: nil)
+            }
+        }
+        let reader = model(opener: Opener())
+        await reader.open()
+        reader.moved(to: place("h-0.xhtml", 0.3))
+        reader.read(paragraph: 12, startingWith: ["twelfth"], in: "h-0.xhtml")
+        #expect(!reader.turnsFreely(to: "h-0b.xhtml"))
+
+        reader.read(paragraph: 4, startingWith: ["fourth"], in: "h-0b.xhtml")
+        #expect(reader.turnsFreely(to: "h-0b.xhtml"))
+        #expect(!reader.turnsFreely(to: "h-1.xhtml"))
+    }
+
     @Test func nextChapterOpensAtAChaptersEndWithNoMessage() async {
         let reader = model()
         await reader.open()

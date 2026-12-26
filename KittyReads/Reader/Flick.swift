@@ -2,7 +2,8 @@ import CoreGraphics
 import Foundation
 
 /// A quick sideways stroke with one finger. In the reader it turns to the next or the
-/// previous file of the book, but only at the end or the top of the page (ticket 3.4).
+/// previous file of the book, but only at the end or the top of the page (ticket 3.4),
+/// unless that file's chapter is already reached (ticket 3.6).
 nonisolated enum Flick: Equatable, Sendable {
     case left, right
 

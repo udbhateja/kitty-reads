@@ -210,6 +210,8 @@ private struct ReadingScreen: View {
                         model.read(paragraph: paragraph, startingWith: starts, in: href)
                     } onLink: { href, ahead in
                         model.followsLink(to: href, ahead: ahead)
+                    } turnsFreely: { href in
+                        model.turnsFreely(to: href)
                     }
                     .overlay(alignment: .bottom) {
                         NextChapterButton(model: model, scroll: scroll) { nextHeight = $0 }
