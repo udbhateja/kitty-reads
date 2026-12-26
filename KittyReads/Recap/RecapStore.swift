@@ -100,6 +100,13 @@ actor RecapStore {
         }
     }
 
+    /// For sign out: deletes the whole Recaps folder, so no meeting audio is left for the next person.
+    /// Only the phone's copies: the server's recaps are never touched.
+    func removeAll() throws {
+        guard exists(folder) else { return }
+        try FileManager.default.removeItem(at: folder)
+    }
+
     // MARK: Recaps for the tab
 
     func recaps(in clubID: UUID) -> [MeetingRecap]? {
