@@ -6,46 +6,77 @@ Built for the Sarvam Year-End Hackathon 2026, Read More Books track.
 
 **Demo video:** https://youtube.com/shorts/cGlGK0Yw4Xo
 
-## What works today
-
-- **Guest login:** type a name. No email or password.
-- **Books:** search Project Gutenberg, download a free classic and read it on your phone.
-- **AI members:** Margo, Quill and Paige answer from the chapters you have reached. Ask from the reader, or select a line.
-- **Your language:** English, Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. Answers show in English letters.
-- **Voice:** ask by talking, and tap Listen to hear an answer.
-- **Quiz:** 5 questions on the chapters you have finished. Open it from the chapter list.
-- **Clubs:** start one, or join with a code. Live chat, and see which chapter each friend is on. A message from a later chapter stays hidden until you get there, unless its sender shares it with everyone.
-
-The app's own buttons and menus are in English.
-
-## Coming next
-
-- Meeting recap that shows who said what
-- "Ask AI" inside the club chat
-- Adding your own EPUB or PDF
-
-## Sarvam AI
-
-The app never calls Sarvam directly. Our Supabase Edge Functions in [`supabase/functions`](supabase/functions) do, so the key stays on the server.
-
-| Sarvam model | Used for | Edge Function |
-| --- | --- | --- |
-| Sarvam 105B (`sarvam-105b-conversations`) | Find the question's language and prepare the book search | `translate-question` |
-| Sarvam 105B | Answer from the book | `ask` |
-| Sarvam 105B | Make the quiz | `make-quiz` |
-| Sarvam Translate (`mayura:v1`) | Put a picked line into your language | `translate-line` |
-| Saaras (`saaras:v4`) | Speech to text | `hear-question` |
-| Bulbul (`bulbul:v3`) | Text to speech | `speak-answer` |
-
 ## Run the app
 
 You need a Mac with Xcode (we use Xcode 27.2). The app runs on iPhone with iOS 26 or later.
 
 1. Clone this repo.
 2. Open `KittyReads.xcodeproj` and wait for the Swift packages to download.
-3. Pick an iPhone simulator and press Run.
+3. Pick an iPhone simulator and press Run (⌘R).
 
-The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig). They are public values.
+The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig). They are public values. To run on your own iPhone, pick your team in Signing & Capabilities first.
+
+**Buying is free.** Go to Settings (the gear on Home) and tap **Become a member**. The app uses a StoreKit test file, [`Config/KittyReads.storekit`](Config/KittyReads.storekit), so there are no real payments. Start the app with ⌘R from Xcode: if you open it again from the Home Screen, prices may not load.
+
+## What works today
+
+- **Guest login:** type a name. No email or password.
+- **Books:** search Project Gutenberg, download a free classic and read it on your phone.
+- **Your own books:** import an EPUB or PDF from Files. The AI is off for PDFs.
+- **AI members:** Margo, Quill and Paige answer from the chapters you have reached. Ask from the reader, or select a line.
+- **Translate:** select a line and tap Translate to read it in your language.
+- **Your language:** English, Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. Answers show in English letters.
+- **Voice:** ask by talking, and tap Listen to hear an answer.
+- **Quiz:** 5 questions on the chapters you have finished. Open it from the chapter list.
+- **Clubs:** start one, or join with a code. Live chat, and see which chapter each friend is on. A message from a later chapter stays hidden until you get there, unless its sender shares it with everyone. Clubs read free books only.
+- **Ask AI in the club:** an AI member answers in the club chat. Friends who are behind you don't see the answer until they catch up.
+- **Meeting recap:** record a meeting in the room on one phone, name each voice, and get a short summary and who said what.
+
+The app's own buttons and menus are in English.
+
+## No spoilers
+
+1. The app sends the server only passages from chapters you have reached. This is done in code.
+2. Sarvam Prism then checks each answer before you see it, and holds back one that likely gives away a later part. If Prism fails or is too slow, the answer is shown.
+
+## Membership
+
+| What you get | Free | Member |
+| --- | --- | --- |
+| Books on your shelf | 3, plus your club's book | No limit |
+| Questions a day | 10 | 100 |
+| Talk and listen a day | 3 | 30 |
+| Clubs | 1 | No limit |
+| Meeting recaps | None | 1 a day |
+
+A Member pays ₹599 a year, or ₹1,799 once ($9.99 and $29.99 in the US).
+
+In this hackathon build only the books row is enforced. For everything else, everyone gets the [server limits](#limits) below.
+
+## Sarvam AI
+
+The app never calls Sarvam directly. Our Supabase Edge Functions in [`supabase/functions`](supabase/functions) do, so the key stays on the server.
+
+| Edge Function | What it does | Sarvam model |
+| --- | --- | --- |
+| `translate-question` | Finds the question's language and prepares the book search | Sarvam 105B (`sarvam-105b-conversations`) |
+| `ask` | Answers from the book, also in club chat, then checks for spoilers | Sarvam 105B and Prism (`sarvam-prism`) |
+| `translate-line` | Puts a picked line into your language | Sarvam Translate (`mayura:v1`) |
+| `hear-question` | Turns a spoken question into text | Saaras (`saaras:v4`) |
+| `speak-answer` | Reads an answer aloud | Bulbul (`bulbul:v3`) |
+| `make-quiz` | Makes and checks the quiz | Sarvam 105B |
+| `hear-meeting` | Turns a meeting recording into text, with the speakers kept apart | Saaras (`saaras:v4`) |
+| `make-recap` | Writes the summary and who said what | Sarvam 105B |
+
+## Run the tests
+
+In Xcode, press ⌘U. Or in the repo folder, with the name of a simulator you have (`xcrun simctl list devices available` shows them):
+
+```bash
+xcodebuild test -project KittyReads.xcodeproj -scheme KittyReads -destination 'platform=iOS Simulator,name=iPhone 17' -parallel-testing-enabled NO
+```
+
+One StoreKit test (`pricesAndPurchases`) fails on some simulators, such as our iPhone SE with iOS 26.4.
 
 ## Run your own server
 
@@ -76,5 +107,16 @@ Sarvam credits are shared, so the server has daily limits. They reset at midnigh
 | Questions asked by voice | 50 | 250 |
 | Answers read aloud | 50 | 100 |
 | Lines translated (up to 300 characters each) | 30 | 150 |
+| Meeting recaps (up to 10 minutes each) | 1 | 5 |
+
+Finding a question's language is counted on its own, with the same limit as AI questions.
 
 To change them, edit `LIMITS` in [`supabase/functions/_shared/server.ts`](supabase/functions/_shared/server.ts) and deploy the functions again.
+
+## Known limits
+
+- The meeting recap is in person only: one phone records the room.
+- PDFs have no AI member.
+- Some editions show fewer chapters than the book has.
+- Close languages can mix: a Bengali or Gujarati question is sometimes answered in Hindi.
+- In Indian-language quizzes, a choice can stay in English.
