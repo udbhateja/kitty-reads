@@ -2,7 +2,7 @@ import Foundation
 
 /// The input limits of our Edge Functions, in one place.
 /// Numbers match `supabase/functions/translate-question/index.ts`, `ask/index.ts`,
-/// `_shared/server.ts`, `_shared/voice.ts` and `hear-question/index.ts`. Don’t change one side without the other.
+/// `_shared/server.ts`, `_shared/voice.ts`, `hear-question/index.ts` and `read-page/index.ts`. Don’t change one side without the other.
 ///
 /// The server counts with JavaScript's `.length`, which is UTF-16 code units, not letters.
 /// One Devanagari letter can be 2 to 4 of them. Use `utf16Length` and `prefix(utf16:)`.
@@ -19,6 +19,8 @@ nonisolated enum ServerLimits {
     /// The longest line translate-line takes: `LIMITS.translate_line.characters` in
     /// `_shared/server.ts`. Sarvam charges by the character.
     static let translateLine = 300
+    /// `MAX_IMAGE_BYTES` in read-page: the biggest picture of a PDF page it takes.
+    static let pageImage = 1_500_000
     /// How many passages ask takes.
     static let passages = 10
     /// `MAX_VOICE_TEXT`: the longest reply the voice reads (SPEC.md: spoken replies up to 1,000 characters).

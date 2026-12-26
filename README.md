@@ -79,6 +79,7 @@ The app never calls Sarvam directly. Our Supabase Edge Functions in [`supabase/f
 | [`make-quiz`](supabase/functions/make-quiz/index.ts) | Makes and checks the quiz | Sarvam 105B |
 | [`hear-meeting`](supabase/functions/hear-meeting/index.ts) | Turns a meeting recording into text, with the speakers kept apart | Saaras (`saaras:v4`) |
 | [`make-recap`](supabase/functions/make-recap/index.ts) | Writes the summary and who said what | Sarvam 105B |
+| [`read-page`](supabase/functions/read-page/index.ts) | Reads one scanned PDF page | Sarvam Document AI |
 
 ## Run the tests
 
@@ -120,6 +121,7 @@ Sarvam credits are shared, so the server has daily limits. They reset at midnigh
 | Answers read aloud | 50 | 100 |
 | Lines translated (up to 300 characters each) | 30 | 150 |
 | Meeting recaps (up to 10 minutes each) | 1 | 5 |
+| Scanned pages read | 20 | 100 |
 
 Finding a question's language is counted on its own, with the same limit as AI questions.
 

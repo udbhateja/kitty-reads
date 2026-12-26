@@ -5,12 +5,28 @@ import SwiftUI
 ///
 /// The AI member stays off until Uday decides how a PDF gets chapters: "Ask" is turned
 /// off, there is no chapter list (so no quiz), and a picked line has no Ask or Translate.
-/// Nothing from a PDF goes to the server.
+///
+/// On a scanned page, a picture with no words, "Read page" takes Ask's place (ticket 2.3.2).
+/// A tap sends a picture of that one page to be read, and shows its words with Listen.
+/// Nothing else from a PDF goes to the server.
 struct PDFReadingScreen: View {
     let model: ReaderModel
     let book: OpenedBook
     let start: ReadingPlace?
     let onBack: () -> Void
+
+    @Environment(\.pageReader) private var pageReader
+    @Environment(\.voiceService) private var voice
+    @State private var pages: (any PDFPageSource)?
+    @State private var reading: PageReading?
+
+    init(model: ReaderModel, book: OpenedBook, start: ReadingPlace?, pages: (any PDFPageSource)? = nil, onBack: @escaping () -> Void) {
+        self.model = model
+        self.book = book
+        self.start = start
+        self.onBack = onBack
+        _pages = State(initialValue: pages ?? PhonePDFPages(file: model.book.file))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,15 +45,40 @@ struct PDFReadingScreen: View {
                 Spacer()
             }
 
-            PDFBottomRow(model: model)
+            PDFBottomRow(model: model, readsPage: readsPage) { readPage() }
         }
         .background(Color.page)
+        .overlay {
+            if let reading {
+                PageReadingView(model: reading) { self.reading = nil }
+            }
+        }
+    }
+
+    /// True on a page with no words PDFKit can read.
+    private var readsPage: Bool {
+        guard let page = model.page, let pages else { return false }
+        return !pages.hasWords(onPage: page)
+    }
+
+    private func readPage() {
+        guard let page = model.page, let pages else { return }
+        reading = PageReading(
+            page: page,
+            pages: pages,
+            reader: pageReader,
+            voice: voice,
+            member: AIMember.members(count: model.aiMemberCount)[0].voice
+        )
     }
 }
 
-/// "Page 12 of 306" and the progress bar, then "Ask", turned off.
+/// "Page 12 of 306" and the progress bar, then "Ask", turned off, or "Read page" on a
+/// page with no words.
 private struct PDFBottomRow: View {
     let model: ReaderModel
+    let readsPage: Bool
+    let onReadPage: () -> Void
 
     var body: some View {
         let pageText = model.pageText ?? ""
@@ -54,9 +95,13 @@ private struct PDFBottomRow: View {
             .accessibilityLabel(pageText)
             .accessibilityValue(Text(model.bookProgress, format: .percent.precision(.fractionLength(0))))
 
-            AskMemberButton(member: AIMember.members(count: model.aiMemberCount)[0]) {}
-                .disabled(true)
-                .accessibilityHint("Not for PDFs yet.")
+            if readsPage {
+                ReadPageButton(action: onReadPage)
+            } else {
+                AskMemberButton(member: AIMember.members(count: model.aiMemberCount)[0]) {}
+                    .disabled(true)
+                    .accessibilityHint("Not for PDFs yet.")
+            }
         }
         // As in the EPUB's bottom row: past this size the two break into letters.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

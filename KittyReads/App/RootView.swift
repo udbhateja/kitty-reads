@@ -11,6 +11,7 @@ struct RootView: View {
     @State private var voices = AppVoice.makeService()
     @State private var quizzes = AppQuizService.make()
     @State private var lineTranslator = AppLineTranslator.make()
+    @State private var pageReader = AppPageReader.make()
 
     init() {
         let home = AppHome.make()
@@ -40,6 +41,7 @@ struct RootView: View {
         .environment(\.voiceService, voices)
         .environment(\.quizService, quizzes)
         .environment(\.lineTranslator, lineTranslator)
+        .environment(\.pageReader, pageReader)
         .task { await homeModel.watchNetwork() }
         .task { await membership.watch() }
         // A parent said yes after the reader left the paywall.

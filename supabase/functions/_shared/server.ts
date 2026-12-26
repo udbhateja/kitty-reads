@@ -13,6 +13,9 @@ export const LIMITS = {
   // number as the app's `ServerLimits.translateLine`. Sarvam charges ₹2 per 1,000 characters,
   // so the worst day is app x characters: about ₹90. Keep it under ₹100.
   translate_line: { user: 30, app: 150, characters: 300 },
+  // One scanned PDF page read with Document AI (read-page). Sarvam charges ₹0.50 a page,
+  // so the worst day is app x ₹0.50: ₹50. Keep it under ₹100.
+  read_page: { user: 20, app: 100 },
 };
 
 /** An error the app can read: { "error": code }. */
