@@ -3,6 +3,9 @@ import SwiftUI
 /// The `blueHeader` with a straight edge, used above word tabs:
 /// back arrow, the title in `screenTitle`, and an optional line under it in `hint`.
 /// Long words are cut with "…". The blue runs behind the status bar.
+///
+/// With very large text the words don't fit beside the arrow, so they go under it,
+/// in full, as in the reader's header (3.5).
 struct StraightHeader: View {
     let title: String
     /// The club's book, under the club's name.
@@ -10,29 +13,25 @@ struct StraightHeader: View {
     let onBack: () -> Void
 
     @ScaledMetric(relativeTo: .title) private var arrowSize: CGFloat = 22
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: arrowSize, weight: .bold))
-                    .frame(minWidth: Spacing.minTouch, minHeight: 48)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Back")
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .textStyle(.screenTitle)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                if let subtitle {
-                    Text(subtitle)
-                        .textStyle(.hint)
-                        .lineLimit(1)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    back
+                    names(inFull: true)
+                        .padding(.leading, Spacing.screenEdge - 8)
+                        .padding(.bottom, 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 4) {
+                    back
+                    names(inFull: false)
+                    Spacer(minLength: 0)
                 }
             }
-            Spacer(minLength: 0)
         }
         .foregroundStyle(Color.onColor)
         .padding(.leading, 8)
@@ -40,6 +39,33 @@ struct StraightHeader: View {
         .padding(.vertical, 6)
         .frame(minHeight: Size.thinHeader)
         .background(Color.blueHeader.ignoresSafeArea(edges: .top))
+    }
+
+    private var back: some View {
+        Button(action: onBack) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: arrowSize, weight: .bold))
+                .frame(minWidth: Spacing.minTouch, minHeight: 48)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Back")
+    }
+
+    /// One line each with "…", or every word on as many lines as it takes.
+    private func names(inFull: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .textStyle(.screenTitle)
+                .lineLimit(inFull ? nil : 1)
+                .fixedSize(horizontal: false, vertical: inFull)
+                .accessibilityAddTraits(.isHeader)
+            if let subtitle {
+                Text(subtitle)
+                    .textStyle(.hint)
+                    .lineLimit(inFull ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: inFull)
+            }
+        }
     }
 }
 
@@ -165,6 +191,7 @@ enum ClubInvite {
 #Preview {
     VStack(alignment: .leading, spacing: 20) {
         StraightHeader(title: "Sunday Kitty", subtitle: "The Hound of the Baskervilles") {}
+        StraightHeader(title: "The Very Long Name of Our Sunday Book Club", subtitle: "The Strange Case of Dr Jekyll and Mr Hyde") {}
         HStack {
             LetterTile(name: "Asha", userID: UUID(), size: 44)
             LetterTile(name: "Ritu", userID: UUID(), size: 44)
