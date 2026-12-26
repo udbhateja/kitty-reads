@@ -61,7 +61,7 @@
          </BuildableReference>
       </BuildableProductRunnable>
       <StoreKitConfigurationFileReference
-         identifier = "../Config/KittyReads.storekit">
+         identifier = "../../Config/KittyReads.storekit">
       </StoreKitConfigurationFileReference>
    </LaunchAction>
    <ProfileAction
