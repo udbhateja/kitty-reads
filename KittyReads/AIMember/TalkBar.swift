@@ -20,6 +20,9 @@ struct TalkBar: View {
         }
         .frame(minHeight: Size.talkBar)
         .fixedSize(horizontal: false, vertical: true)
+        // Past this size "Tap or hold to talk" fills half the screen and the chat gets 4 lines
+        // (ticket 10.5). A long press shows the words big (large content viewer).
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     // MARK: The big part
@@ -45,6 +48,7 @@ struct TalkBar: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityRemoveTraits(state.isOn ? [] : .isButton)
         .accessibilityAction { onTap() }
+        .accessibilityShowsLargeContentViewer { Text(label) }
     }
 
     /// Down starts; up sends after a hold, or keeps listening after a tap.

@@ -118,6 +118,15 @@ struct ChatView: View {
                             model.retry(entry.id)
                         }
                         .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
+                        .background(alignment: .top) {
+                            if entry.id == model.entries.last?.id {
+                                // A mark a little above the last question, so the torn edge doesn't cover it.
+                                Color.clear
+                                    .frame(height: 1)
+                                    .alignmentGuide(.top) { _ in TornEdge.depth + 12 }
+                                    .id(Self.lastQuestion)
+                            }
+                        }
                     }
 
                     if let note = model.note {
@@ -152,6 +161,14 @@ struct ChatView: View {
             .onChange(of: model.selected) {
                 proxy.scrollTo(Self.end, anchor: .bottom)
             }
+            // Back from typing, the big header returns and the chat gets shorter at the top.
+            // The last question shows at the top, not under the header (ticket 10.5).
+            .onChange(of: isHeaderSmall) {
+                guard !isHeaderSmall, !model.entries.isEmpty else { return }
+                withMotion(Motion.scrollToAnswer, reduceMotion: reduceMotion) {
+                    proxy.scrollTo(Self.lastQuestion, anchor: .top)
+                }
+            }
         }
     }
 
@@ -169,6 +186,7 @@ struct ChatView: View {
     }
 
     private static let end = "end"
+    private static let lastQuestion = "lastQuestion"
 
     private static var demoOffline: Bool {
         #if DEBUG

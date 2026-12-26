@@ -127,6 +127,9 @@ struct MemberTabs: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("AI members")
+        // Like the talk bar: past this size the tabs take the chat's room (ticket 10.5).
+        // A long press on a tab shows its name big.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
@@ -167,6 +170,7 @@ private struct MemberTab: View {
         .buttonStyle(.plain)
         .accessibilityLabel(member.name)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityShowsLargeContentViewer { Text(member.name) }
     }
 
     /// At the accessibility sizes the picture goes above the name.
