@@ -71,9 +71,16 @@ struct PhoneBookImporter: BookImporter {
             throw ImportError.didntOpen
         }
 
+        let name = file.deletingPathExtension().lastPathComponent
+        do {
+            try Data(name.utf8).write(to: OwnBook.nameFile(for: id, in: booksFolder), options: .atomic)
+        } catch {
+            // Only the title on Home is worse for it: the book itself is on the shelf.
+            Self.log.error("Name of \(id, privacy: .public) not kept: \(error)")
+        }
+
         let metadata = opened.publication?.metadata
-        let title = metadata?.title.flatMap { $0.isEmpty ? nil : $0 }
-            ?? file.deletingPathExtension().lastPathComponent
+        let title = metadata?.title.flatMap { $0.isEmpty ? nil : $0 } ?? name
         return ReaderBook(id: id, title: title, file: kept, author: metadata?.authors.first?.name)
     }
 

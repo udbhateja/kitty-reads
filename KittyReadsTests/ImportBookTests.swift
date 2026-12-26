@@ -1,5 +1,7 @@
 import Foundation
+import PDFKit
 import Testing
+import UIKit
 @testable import KittyReads
 
 private nonisolated final class TestFiles {}
@@ -47,7 +49,9 @@ struct PhoneBookImporterTests {
         let again = try await importer.importBook(from: try picked(as: "Copy of rooms.EPUB"))
 
         #expect(again.id == first.id)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).count == 1)
+        let books = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+            .filter { $0.hasSuffix(".epub") }
+        #expect(books.count == 1)
     }
 
     @Test func aFileThatIsNotABookDoesNotOpen() async throws {
@@ -74,6 +78,105 @@ struct PhoneBookImporterTests {
             try await importer.importBook(from: try picked(as: "locked.epub"))
         }
         #expect(!FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
+    }
+}
+
+/// A PDF of `pages` pages with a line of text on each, and no title.
+private func makePDF(pages: Int, name: String = "Notes.pdf", password: String? = nil) throws -> URL {
+    let folder = URL.temporaryDirectory.appending(path: "pdf-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: name)
+    let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 420, height: 595)).pdfData { context in
+        for page in 1...pages {
+            context.beginPage()
+            ("Page \(page) of the notes." as NSString).draw(at: CGPoint(x: 40, y: 40), withAttributes: nil)
+        }
+    }
+    if let password {
+        let document = try #require(PDFDocument(data: data))
+        #expect(document.write(to: file, withOptions: [.userPasswordOption: password, .ownerPasswordOption: password]))
+    } else {
+        try data.write(to: file)
+    }
+    return file
+}
+
+struct PDFImportTests {
+    @Test func aPDFGoesOnTheShelfAsOneChapter() async throws {
+        let folder = booksFolder()
+        let book = try await PhoneBookImporter(booksFolder: folder).importBook(from: try makePDF(pages: 4, name: "Class notes.pdf"))
+
+        #expect(book.id.hasPrefix("own-"))
+        #expect(book.file.pathExtension == "pdf")
+        // No title in the file: the picked file's name.
+        #expect(book.title == "Class notes")
+
+        let opened = try await ReadiumBookOpener().open(book.file)
+        #expect(opened.format == .pdf)
+        #expect(opened.pageCount == 4)
+        #expect(opened.chapters.count == 1)
+    }
+
+    @Test func aLockedPDFIsNeverUnlocked() async throws {
+        let folder = booksFolder()
+        let locked = try makePDF(pages: 2, password: "secret")
+        await #expect(throws: ImportError.protected) {
+            try await PhoneBookImporter(booksFolder: folder).importBook(from: locked)
+        }
+        #expect(!FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
+    }
+
+    @Test func homeShowsThePickedNameAndNoChapter() async throws {
+        let root = URL.temporaryDirectory.appending(path: "pdfshelf-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = root.appending(path: "Books", directoryHint: .isDirectory)
+        _ = try await PhoneBookImporter(booksFolder: folder).importBook(from: try makePDF(pages: 3, name: "Class notes.pdf"))
+        let shelf = PhoneBookShelf(
+            booksFolder: folder,
+            detailsFolder: root.appending(path: "Shelf", directoryHint: .isDirectory),
+            places: ReadingPlaceStore(folder: root.appending(path: "Reading")),
+            chapterStore: ChapterProgressStore(folder: root.appending(path: "Reading"))
+        )
+        let book = try #require(try await shelf.books().first)
+        #expect(book.title == "Class notes")
+        #expect(book.chapterText == nil)
+        #expect(try await shelf.bookIDs() == [book.id])
+    }
+}
+
+/// Opens a made-up PDF of 10 pages.
+private struct FakePDFOpener: BookOpener {
+    func open(_ file: URL) async throws -> OpenedBook {
+        OpenedBook(
+            chapters: BookChapters(readingOrder: ["notes.pdf"], tableOfContents: [], bookTitle: nil),
+            publication: nil,
+            format: .pdf,
+            pageCount: 10
+        )
+    }
+}
+
+@MainActor
+struct PDFReaderModelTests {
+    @Test func aPDFShowsItsPageAndKeepsTheAIMemberOff() async {
+        let folder = URL.temporaryDirectory.appending(path: "pdfreader-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let reader = ReaderModel(
+            book: FakeBookImporter.sampleBook,
+            opener: FakePDFOpener(),
+            places: ReadingPlaceStore(folder: folder),
+            chapterStore: ChapterProgressStore(folder: folder)
+        )
+        await reader.open()
+        #expect(reader.isPDF)
+        #expect(reader.pageText == nil)
+
+        reader.showedPage(3)
+        reader.moved(to: ReadingPlace(
+            href: "notes.pdf",
+            locator: #"{"href":"notes.pdf","type":"application/pdf","locations":{"position":3,"progression":0.25}}"#
+        ))
+        #expect(reader.pageText == "Page 3 of 10")
+        #expect(reader.bookProgress == 0.25)
+        #expect(reader.reachedChapter == 1)
     }
 }
 

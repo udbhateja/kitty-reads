@@ -38,6 +38,10 @@ struct OpenedBook {
     let publication: Publication?
     /// The scene in the big chapter header, from the book's subjects.
     var scene: BookScene = .plain
+    /// A PDF shows its pages in `PDFReader`, as one chapter, with the AI member off.
+    var format: BookFormat = .epub
+    /// How many pages a PDF has. nil for an EPUB.
+    var pageCount: Int? = nil
 }
 
 /// Opens an EPUB on the phone. Readium in the app, a fake in tests and previews.
@@ -77,6 +81,9 @@ final class ReaderModel {
     /// A link in the book that waits for the reader's yes. The reader view shows it.
     private(set) var linkOffer: LinkOffer?
 
+    /// The PDF page on screen, from 1. nil for an EPUB, and until the page shows.
+    private(set) var page: Int?
+
     /// The chapter on screen now.
     var currentChapter: Int { progress.open }
     /// The highest chapter the reader has opened. The AI member and club
@@ -86,6 +93,18 @@ final class ReaderModel {
     var reachedSpot: [String]? { progress.spot?.starts }
     /// The highest chapter the reader has finished, or 0. The quiz uses only chapters up to this one.
     var finishedChapter: Int { progress.finished }
+
+    /// True for a PDF: no chapters, no Ask, no quiz and no line to pick (ticket 2.3.1).
+    var isPDF: Bool {
+        guard case .reading(let opened, _) = phase else { return false }
+        return opened.format == .pdf
+    }
+
+    /// "Page 12 of 306" for a PDF. nil until the page shows, and for an EPUB.
+    var pageText: String? {
+        guard case .reading(let opened, _) = phase, let count = opened.pageCount, let page else { return nil }
+        return "Page \(page) of \(count)"
+    }
 
     /// The book's chapters, once it is open.
     var chapters: BookChapters? {
@@ -197,6 +216,11 @@ final class ReaderModel {
             chapterFraction = opened.chapters.fraction(at: place.href, progression: place.progression ?? 0)
         }
         save(place: place, progress: progress != before ? progress : nil)
+    }
+
+    /// A PDF page showed. Its place is saved by `moved(to:)`, like an EPUB's.
+    func showedPage(_ page: Int) {
+        self.page = page
     }
 
     /// The bottom of the screen moved. When a chapter's end shows, that chapter is finished.

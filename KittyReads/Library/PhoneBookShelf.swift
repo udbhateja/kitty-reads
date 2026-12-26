@@ -134,14 +134,15 @@ final class PhoneBookShelf: BookShelf {
         let cover = coverFile(id)
         book = ShelfBook(
             id: id,
-            title: details.title ?? id,
+            title: details.title.flatMap { $0.isEmpty ? nil : $0 } ?? pickedName(id) ?? id,
             author: details.author,
             file: file,
             cover: FileManager.default.fileExists(atPath: cover.path(percentEncoded: false)) ? cover : nil
         )
 
         let chapters = details.chapters
-        guard chapters.count > 0 else { return book }
+        // A PDF is one chapter for now (ticket 2.3.1): "Chapter 1 of 1" would say nothing.
+        guard chapters.count > 0, BookFormat(file: file) != .pdf else { return book }
         let progress = await progress(id: id)
         let chapter = min(max(progress.open, 1), chapters.count)
         var fraction = 0.0
@@ -153,6 +154,13 @@ final class PhoneBookShelf: BookShelf {
         book.chapterCount = chapters.count
         book.progress = chapters.bookProgress(chapter: chapter, fraction: fraction)
         return book
+    }
+
+    /// The name of the file the reader picked, for an own book whose file has no title.
+    private func pickedName(_ id: String) -> String? {
+        // Only own books have one, so a missing file is normal.
+        let data = try? Data(contentsOf: OwnBook.nameFile(for: id, in: booksFolder))
+        return data.map { String(decoding: $0, as: UTF8.self) }
     }
 
     // A saved file that can't be read is not worth an error on screen,

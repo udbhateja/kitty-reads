@@ -1,19 +1,24 @@
 import Foundation
+import PDFKit
 import ReadiumShared
 import ReadiumStreamer
 import Synchronization
 
-/// Opens an EPUB on the phone with Readium. Nothing goes to the internet.
+/// Opens an EPUB or a PDF on the phone with Readium. Nothing goes to the internet.
 struct ReadiumBookOpener: BookOpener {
     enum OpenError: Error {
         case notAFile
         case notAnEPUB
-        /// Protected with DRM. We never try to unlock those.
+        /// Protected with DRM, or a PDF locked with a password. We never try to unlock those.
         case protected
     }
 
     func open(_ file: URL) async throws -> OpenedBook {
         guard let url = FileURL(url: file) else { throw OpenError.notAFile }
+        // Readium only says it didn't open. Ask PDFKit, so the reader hears why.
+        if BookFormat(file: file) == .pdf, PDFDocument(url: file)?.isLocked == true {
+            throw OpenError.protected
+        }
 
         let (assetRetriever, opener) = Self.makeOpener()
         let asset = try await assetRetriever.retrieve(url: url).get()
@@ -23,14 +28,24 @@ struct ReadiumBookOpener: BookOpener {
             allowUserInteraction: false,
             onCreatePublication: BookPages.prepare(found: found)
         ).get()
-        guard publication.conforms(to: .epub), !publication.readingOrder.isEmpty else { throw OpenError.notAnEPUB }
+        let format: BookFormat
+        if publication.conforms(to: .epub) {
+            format = .epub
+        } else if publication.conforms(to: .pdf) {
+            format = .pdf
+        } else {
+            throw OpenError.notAnEPUB
+        }
+        guard !publication.readingOrder.isEmpty else { throw OpenError.notAnEPUB }
         guard !publication.isRestricted else { throw OpenError.protected }
         guard let chapters = found.chapters.withLock({ $0 }) else { throw OpenError.notAnEPUB }
 
         return OpenedBook(
             chapters: chapters,
             publication: publication,
-            scene: BookScene(subjects: publication.metadata.subjects.map(\.name))
+            scene: BookScene(subjects: publication.metadata.subjects.map(\.name)),
+            format: format,
+            pageCount: format == .pdf ? publication.metadata.numberOfPages : nil
         )
     }
 
@@ -63,6 +78,18 @@ private nonisolated final class FoundChapters: Sendable {
 private nonisolated enum BookPages {
     static func prepare(found: FoundChapters) -> Publication.Builder.Transform {
         { manifest, container, _ in
+            // A PDF is one file of pages. Until Uday decides how a PDF gets chapters,
+            // it is one chapter, whatever its outline says, and stays as it is.
+            if manifest.metadata.conformsTo.contains(.pdf) {
+                let pages = BookChapters(
+                    readingOrder: manifest.readingOrder.map { ReadiumBookOpener.href($0.url()) },
+                    tableOfContents: [],
+                    bookTitle: manifest.metadata.title
+                )
+                found.chapters.withLock { $0 = pages }
+                return
+            }
+
             let chapters = BookChapters(
                 readingOrder: manifest.readingOrder.map { ReadiumBookOpener.href($0.url()) },
                 tableOfContents: manifest.tableOfContents.map {

@@ -101,6 +101,9 @@ struct ReaderView: View {
                 .frame(maxHeight: .infinity, alignment: .top)
             }
 
+        case .reading(let book, let start) where book.format == .pdf:
+            PDFReadingScreen(model: model, book: book, start: start) { dismiss() }
+
         case .reading(let book, let start):
             ReadingScreen(
                 model: model,

@@ -5,15 +5,19 @@ import UniformTypeIdentifiers
 /// its format's extension, such as "gutenberg-2852.epub" or "own-3f9c0a1b2c3d4e5f.epub".
 nonisolated enum BookFormat: String, CaseIterable, Sendable {
     case epub
+    /// A PDF has pages, not text that flows, and no chapters the app can trust yet,
+    /// so the AI member stays off for it (ticket 2.3.1).
+    case pdf
 
-    /// The kinds "Add my own EPUB or PDF" takes from Files. EPUB only until 2.3.1 adds PDF.
-    static let importable: [BookFormat] = [.epub]
+    /// The kinds "Add my own EPUB or PDF" takes from Files.
+    static let importable: [BookFormat] = [.epub, .pdf]
 
     var fileExtension: String { rawValue }
 
     var contentType: UTType {
         switch self {
         case .epub: .epub
+        case .pdf: .pdf
         }
     }
 
@@ -30,4 +34,10 @@ nonisolated enum OwnBook {
     static let idPrefix = "own-"
 
     static func isOwn(_ id: String) -> Bool { id.hasPrefix(idPrefix) }
+
+    /// Where the picked file's name is kept, next to the book: "own-….name".
+    /// It is the title when the file has none, as many PDFs don't.
+    static func nameFile(for id: String, in booksFolder: URL) -> URL {
+        booksFolder.appending(path: "\(id).name", directoryHint: .notDirectory)
+    }
 }
