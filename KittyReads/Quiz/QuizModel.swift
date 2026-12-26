@@ -90,9 +90,9 @@ final class QuizModel {
     /// "Chapters 1 and 2".
     var chaptersText: String { QuizWords.chapters(upTo: finishedChapter) }
     /// "Question 2 of 5".
-    var progressText: String { QuizWords.progress(question: index + 1) }
-    /// Each question fills one fifth of the bar.
-    var progress: Double { Double(index + 1) / Double(QuizRules.questions) }
+    var progressText: String { QuizWords.progress(question: index + 1, of: questions.count) }
+    /// Each question fills one fifth of the bar (a quarter in a quiz of 4).
+    var progress: Double { questions.isEmpty ? 0 : Double(index + 1) / Double(questions.count) }
     var makingText: String { QuizWords.making(upTo: finishedChapter) }
     var scoreSource: String { QuizWords.scoreSource(upTo: finishedChapter, title: book.title) }
 
@@ -144,7 +144,7 @@ final class QuizModel {
         do {
             let book = try await quizBook()
             let made = try await service.makeQuiz(language: language(), from: book)
-            guard made.count == QuizRules.questions else { throw AppError.badReply }
+            guard (QuizRules.fewestQuestions...QuizRules.questions).contains(made.count) else { throw AppError.badReply }
             questions = made
             phase = .asking
         } catch is CancellationError {

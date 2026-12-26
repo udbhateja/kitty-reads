@@ -12,6 +12,18 @@ nonisolated struct QuizQuestion: Codable, Equatable, Sendable {
     let quote: BookPassage
 
     static let choiceCount = 4
+
+    /// The same question with its choices in `order` (places in `choices`), and `right` moved with them.
+    /// An order that isn't 0 to 3 once each keeps the question as it is.
+    func inOrder(_ order: [Int]) -> QuizQuestion {
+        guard order.sorted() == Array(choices.indices) else { return self }
+        return QuizQuestion(
+            question: question,
+            choices: order.map { choices[$0] },
+            right: order.firstIndex(of: right) ?? right,
+            quote: quote
+        )
+    }
 }
 
 /// What the `make-quiz` Edge Function returns. Field names match
@@ -61,6 +73,8 @@ nonisolated struct QuizReply: CheckedReply, Equatable {
 nonisolated enum QuizRules {
     /// Questions in one quiz.
     static let questions = 5
+    /// When the spoiler check drops questions, a quiz this short still goes ahead.
+    static let fewestQuestions = 3
     /// Passages sent to make one. The server takes up to `ServerLimits.passages`.
     static let passages = 8
 }

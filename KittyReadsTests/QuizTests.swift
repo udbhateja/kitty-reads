@@ -151,6 +151,7 @@ struct QuizWordsTests {
     @Test func otherWords() {
         #expect(QuizWords.making(upTo: 2) == "Making 5 questions from Chapters 1 and 2")
         #expect(QuizWords.progress(question: 2) == "Question 2 of 5")
+        #expect(QuizWords.progress(question: 2, of: 4) == "Question 2 of 4")
         #expect(QuizWords.scoreSource(upTo: 2, title: "The Hound of the Baskervilles")
             == "From Chapters 1 and 2 of The Hound of the Baskervilles.")
     }
@@ -222,6 +223,20 @@ struct QuizBookTests {
         #expect(names.found(in: question("Who is Lyons?")) == "Lyons")
         #expect(names.found(in: question("Who is Selden?")) == "Selden")
     }
+
+    /// 10.5: everyday words in a wrong choice dropped whole questions, so the quiz failed.
+    @Test func everydayWordsAreNotNames() {
+        let names = LaterNames(
+            read: ["Mira walked in.", "The Hound of the Baskervilles", "Arthur Conan Doyle"],
+            later: ["They drove to Baskerville Hall that Morning. The hall was cold, and the morning grey. " +
+                    "On Friday, Sir Henry met Mrs. Lyons at the Station. He left the station."]
+        )
+        for word in ["Hall", "hall", "Morning", "Station", "Friday", "Sir", "Mrs", "Baskerville"] {
+            #expect(names.found(in: question("Was it \(word)?")) == nil, "\(word) is not a later name")
+        }
+        #expect(names.found(in: question("Who is Henry?")) == "Henry")
+        #expect(names.found(in: question("Who did he meet?", choices: ["Mira", "lyons", "A cat", "Nobody"])) == "lyons")
+    }
 }
 
 // MARK: - The server call
@@ -255,21 +270,66 @@ struct QuizServiceTests {
         questions[1] = question("Who hid the bottle?", choices: ["Mira", "Arun", "Kesh", "Nobody"])
         let fake = try await backend(reply: QuizReply(questions: questions))
 
-        let made = try await ServerQuizService(server: fake).makeQuiz(language: .english, from: book)
+        let made = try await ServerQuizService(server: fake, order: { [0, 1, 2, 3] })
+            .makeQuiz(language: .english, from: book)
         #expect(made.count == 5)
         #expect(!made.contains { $0.question == "Who hid the bottle?" })
         #expect(made.last == questions[5])
     }
 
-    @Test func tooFewGoodQuestionsIsABadReply() async throws {
+    /// 10.5: the quiz failed on the first try when the check dropped one of 5. Now it's a quiz of 4.
+    @Test func aDroppedQuestionGivesAShorterQuiz() async throws {
         let book = QuizBook(try await BookIndex.load(ThreeChapterBook.file), finishedChapter: 2)
         var questions = Self.questions(5)
         questions[0] = question("Kesh kaun hai?")
         let fake = try await backend(reply: QuizReply(questions: questions))
 
+        let made = try await ServerQuizService(server: fake, order: { [0, 1, 2, 3] })
+            .makeQuiz(language: .hindi, from: book)
+        #expect(made == Array(questions.dropFirst()))
+    }
+
+    @Test func fewerThanThreeLeftIsABadReply() async throws {
+        let book = QuizBook(try await BookIndex.load(ThreeChapterBook.file), finishedChapter: 2)
+        var questions = Self.questions(5)
+        for place in 0..<3 { questions[place] = question("Kesh kaun hai \(place)?") }
+        let fake = try await backend(reply: QuizReply(questions: questions))
+
         await #expect(throws: AppError.badReply) {
             try await ServerQuizService(server: fake).makeQuiz(language: .hindi, from: book)
         }
+    }
+
+    /// 10.5: the right answer was first in 4 of 5 questions. The app puts the choices in its own order.
+    @Test func choicesAreShuffledAndTheRightOneFollows() async throws {
+        let book = QuizBook(FakeAnswerService.sampleBook, finishedChapter: 2)
+        let sent = Self.questions(5).map {
+            QuizQuestion(question: $0.question, choices: ["Right", "W1", "W2", "W3"], right: 0, quote: $0.quote)
+        }
+        let fake = try await backend(reply: QuizReply(questions: sent))
+
+        let made = try await ServerQuizService(server: fake, order: { [2, 3, 0, 1] })
+            .makeQuiz(language: .english, from: book)
+        for question in made {
+            #expect(question.choices == ["W2", "W3", "Right", "W1"])
+            #expect(question.right == 2)
+            #expect(question.choices[question.right] == "Right")
+        }
+    }
+
+    @Test func theRealShuffleKeepsEveryChoiceAndTheRightOne() {
+        let asked = QuizQuestion(question: "Q?", choices: ["A", "B", "C", "D"], right: 1, quote: BookPassage(chapter: 1, text: "Line."))
+        var places: Set<Int> = []
+        for _ in 0..<200 {
+            let shown = asked.inOrder(ServerQuizService(server: FakeBackend()).order())
+            #expect(shown.choices.sorted() == ["A", "B", "C", "D"])
+            #expect(shown.choices[shown.right] == "B")
+            places.insert(shown.right)
+        }
+        #expect(places == [0, 1, 2, 3])
+        // A broken order keeps the question as it came.
+        #expect(asked.inOrder([0, 0, 1, 2]) == asked)
+        #expect(asked.inOrder([0, 1]) == asked)
     }
 
     @Test func aLineFromALaterChapterIsABadReply() async throws {
@@ -424,6 +484,28 @@ struct QuizModelTests {
         #expect(quiz.phase == .scored)
         #expect(quiz.score == 4)
         #expect(quiz.scoreSource == "From Chapters 1 and 2 of The Hound of the Baskervilles.")
+    }
+
+    /// 10.5: when the spoiler check dropped one, the quiz has 4 questions and says so.
+    @Test func aQuizOfFourCountsToFour() async throws {
+        let four = Array(FakeQuizService.sampleQuiz.prefix(4))
+        let quiz = try model(CountingQuizService([.success(four)]))
+        await quiz.make()
+        #expect(quiz.phase == .asking)
+        #expect(quiz.progressText == "Question 1 of 4")
+        #expect(quiz.progress == 0.25)
+        for question in four {
+            quiz.pick(question.right)
+            quiz.next()
+        }
+        #expect(quiz.phase == .scored)
+        #expect(quiz.score == 4)
+    }
+
+    @Test func fewerThanThreeQuestionsDidntWork() async throws {
+        let quiz = try model(CountingQuizService([.success(Array(FakeQuizService.sampleQuiz.prefix(2)))]))
+        await quiz.make()
+        #expect(quiz.phase == .failed(.didntWork))
     }
 
     @Test func newQuestionsStartAgain() async throws {

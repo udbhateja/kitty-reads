@@ -238,7 +238,7 @@ private struct ScoreScreen: View {
             // Small screens and very large text: everything above the bar scrolls.
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ScoreHeader(score: model.score, clockSpace: clockSpace, onBack: onBack)
+                    ScoreHeader(score: model.score, total: model.questions.count, clockSpace: clockSpace, onBack: onBack)
 
                     Text(model.scoreSource)
                         .textStyle(.greeting)

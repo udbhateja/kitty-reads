@@ -211,6 +211,8 @@ struct MakingQuestions: View {
 /// the big score number and "of 5". VoiceOver reads "Your score, 4 of 5".
 struct ScoreHeader: View {
     let score: Int
+    /// 5, or fewer when the spoiler check dropped some.
+    var total: Int = QuizRules.questions
     /// Room for the clock: the header sits behind it.
     var clockSpace: CGFloat = 0
     let onBack: () -> Void
@@ -235,7 +237,7 @@ struct ScoreHeader: View {
             Text(QuizWords.yourScore)
                 .textStyle(.screenTitle)
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityLabel("\(QuizWords.yourScore), \(score) of \(QuizRules.questions)")
+                .accessibilityLabel("\(QuizWords.yourScore), \(score) of \(total)")
                 .padding(.top, 10)
                 .padding(.horizontal, Spacing.screenEdge)
 
@@ -246,7 +248,7 @@ struct ScoreHeader: View {
                     // The font's own line is much taller than the number.
                     .frame(height: 250)
                     .accessibilityHidden(true)
-                Text("of \(QuizRules.questions)")
+                Text("of \(total)")
                     .textStyle(.memberName)
                     .accessibilityHidden(true)
             }

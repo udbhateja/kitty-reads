@@ -55,20 +55,44 @@ nonisolated struct QuizBook: Sendable {
 /// A name here is a word with a capital letter in the middle of a sentence in a later chapter
 /// ("…said Stapleton"), which the finished chapters, the title and the author never use
 /// (in any case). Words at the start of a sentence are left out, so "However" isn't a name.
+///
+/// Everyday words are left out too, so a wrong choice like "In the morning" doesn't drop a question:
+/// - a word the book also writes in small letters ("Baskerville Hall", but "the hall"),
+/// - another form of a word already read ("Baskerville" when the title says "Baskervilles"),
+/// - titles, days and months ("Sir", "Friday", "October").
 nonisolated struct LaterNames: Sendable {
     private let names: Set<String>
 
     init(read: [String], later: [String]) {
-        let known = Set(read.flatMap { Self.words(in: $0).map { $0.word.lowercased() } })
+        let readWords = read.map(Self.words(in:))
+        let laterWords = later.map(Self.words(in:))
+        let known = Set(readWords.joined().map { $0.word.lowercased() })
+        let inSmallLetters = Set((readWords + laterWords).joined().map(\.word).filter { $0.first?.isLowercase == true })
         var names: Set<String> = []
-        for text in later {
-            for found in Self.words(in: text) where !found.startsSentence && found.word.first?.isUppercase == true {
-                let word = found.word.lowercased()
-                if word.count >= 3, !known.contains(word) { names.insert(word) }
-            }
+        for found in laterWords.joined() where !found.startsSentence && found.word.first?.isUppercase == true {
+            let word = found.word.lowercased()
+            guard word.count >= 3, !known.contains(word), !inSmallLetters.contains(word),
+                  !Self.everyday.contains(word), Self.forms(of: word).isDisjoint(with: known) else { continue }
+            names.insert(word)
         }
         self.names = names
     }
+
+    /// "baskerville" and "baskervilles", "holmes" and "holme".
+    private static func forms(of word: String) -> Set<String> {
+        var forms: Set<String> = [word + "s", word + "es"]
+        if word.hasSuffix("es") { forms.insert(String(word.dropLast(2))) }
+        if word.hasSuffix("s") { forms.insert(String(word.dropLast())) }
+        return forms
+    }
+
+    /// Capitalised words that are never a later chapter's secret.
+    private static let everyday: Set<String> = Set(titles.map { $0.lowercased() }).union([
+        "sir", "lady", "lord", "miss", "madam", "god",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "may", "june", "july", "august",
+        "september", "october", "november", "december",
+    ])
 
     /// The first later name in the question or its choices, or nil.
     func found(in question: QuizQuestion) -> String? {

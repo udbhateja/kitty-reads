@@ -21,8 +21,9 @@ nonisolated enum QuizWords {
         "Making \(QuizRules.questions) questions from \(chapters(upTo: finished))"
     }
 
-    static func progress(question number: Int) -> String {
-        "Question \(number) of \(QuizRules.questions)"
+    /// "Question 2 of 5". A quiz has fewer than 5 only when the spoiler check dropped some.
+    static func progress(question number: Int, of total: Int = QuizRules.questions) -> String {
+        "Question \(number) of \(total)"
     }
 
     /// Under the score: "From Chapters 1 and 2 of The Hound of the Baskervilles."
