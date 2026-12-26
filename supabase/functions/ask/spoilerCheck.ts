@@ -5,6 +5,7 @@
 // This one catches what the model may know about a famous book from elsewhere.
 // Prism gets the reply, the question and the reader's chapter, never the book's text.
 //
+// Only answers are checked: a refusal can't give anything away (Uday, 26 Dec 2026).
 // If Prism fails or is slow, the reply is shown anyway (Uday's call, 25 Dec 2026):
 // the first guard has already run, and the reader should never wait on a second opinion.
 
@@ -19,8 +20,11 @@ export type Reply = {
   suggestions: string[];
 };
 
-/** Prism's yes, from 0 to 1, at or above which the reply is held back. */
-export const SPOILER_THRESHOLD = 0.5;
+/**
+ * Prism's yes, from 0 to 1, at or above which the reply is held back.
+ * 0.7 since 26 Dec (Uday): good answers scored up to 0.62, the one real catch 0.908.
+ */
+export const SPOILER_THRESHOLD = 0.7;
 /** How long the reader may wait for Prism. After that, the reply is shown unchecked. */
 export const CHECK_TIMEOUT_MS = 4_000;
 
@@ -46,6 +50,12 @@ export async function withoutSpoilers(
   reply: Reply,
   context: { bookTitle: string; author: string | null; chapter: number; question: string; language: Language },
 ): Promise<Reply> {
+  // A refusal ("spoiler", "not_found") says only that the chapters don't tell, so it can't give anything away.
+  // Skipping it saves a call on about half the replies.
+  if (reply.kind !== "answer") {
+    console.log(JSON.stringify({ name: "spoiler_check", kind: reply.kind, skipped: true }));
+    return reply;
+  }
   const started = Date.now();
   let yes: number;
   try {
