@@ -10,6 +10,7 @@
 // `answer` is in English letters, for the chat. `voiceText` is only for the voice.
 // Before it goes back, Sarvam Prism checks that it gives nothing away (spoilerCheck.ts).
 
+import { gurmukhiToEnglish } from "../_shared/gurmukhi.ts";
 import { isEnglishLetters, isLanguage, isOwnLetters, LANGUAGES } from "../_shared/languages.ts";
 import { askSarvam, BadReply, field, isWhole } from "../_shared/sarvam.ts";
 import {
@@ -17,6 +18,7 @@ import {
 } from "../_shared/server.ts";
 import { MAX_VOICE_TEXT } from "../_shared/voice.ts";
 import { numberLines, type Passage } from "./lines.ts";
+import { outsideNames } from "./names.ts";
 import { ANSWER_SCHEMA, answerMessages } from "./prompt.ts";
 import { type Reply, withoutSpoilers } from "./spoilerCheck.ts";
 
@@ -38,11 +40,10 @@ serveJson(async (input, userId) => {
     language,
     question: text(body.question, "question", 1000),
   };
-  const messages = answerMessages({
-    ...question,
-    selectedLine: selected?.text ?? null,
-    history: chatHistory(body.history),
-  }, lines);
+  const history = chatHistory(body.history);
+  const messages = answerMessages({ ...question, selectedLine: selected?.text ?? null, history }, lines);
+  // What the reader has seen: a name from anywhere else came from the model's own memory.
+  const seen = [...lines.map((line) => line.text), question.question, selected?.text ?? "", ...history.map((turn) => turn.text)];
 
   // One use covers the answer and its spoiler check.
   await takeAIUse(userId, "ask");
@@ -54,10 +55,16 @@ serveJson(async (input, userId) => {
     maxTokens: 2500,
     check: (json, lastTry) => {
       const kind = field(json, "kind");
-      const answer = field(json, "answer");
+      let answer = field(json, "answer");
       const voiceText = field(json, "voiceText");
 
       if (!["answer", "spoiler", "not_found"].includes(kind)) throw new BadReply("unknown kind");
+      // Punjabi replies sometimes keep Gurmukhi letters in the chat copy, even after being told.
+      // On the last try the code turns them into English letters, so the reader gets an answer, not an error.
+      if (lastTry && language === "pa-IN" && !isEnglishLetters(answer)) {
+        console.warn(JSON.stringify({ name: "book_answer", fixed: "gurmukhi_in_answer" }));
+        answer = gurmukhiToEnglish(answer);
+      }
       if (!isEnglishLetters(answer)) throw new BadReply("answer must use English letters only");
       if (!isOwnLetters(voiceText, language)) {
         throw new BadReply(`voiceText must be in ${LANGUAGES[language].letters} letters`);
@@ -69,6 +76,14 @@ serveJson(async (input, userId) => {
       // A good answer matters more than the suggestions, so the last try can go without them.
       const suggestions = usableSuggestions(json.suggestions);
       if (!suggestions && !lastTry) throw new BadReply("suggestions must be 2 questions in English letters");
+
+      // A name the reader hasn't seen may come from later in the book, so it gets one more try.
+      // The last try goes through: Prism still checks it, and the reader should not get an error.
+      const outside = outsideNames([answer, ...(suggestions ?? [])].join("\n"), seen);
+      if (outside.length) {
+        if (!lastTry) throw new BadReply(`use only names written in the BOOK LINES; ${outside.join(", ")} is not in them`);
+        console.warn(JSON.stringify({ name: "book_answer", outsideNames: outside.length }));
+      }
 
       const line = kind === "answer" ? lines.find((item) => item.number === json.line) : undefined;
       if (kind === "answer" && !line) throw new BadReply("line must be the number of a BOOK LINE");

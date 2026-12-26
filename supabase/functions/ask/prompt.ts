@@ -39,6 +39,7 @@ WHAT YOU KNOW
 - You know only the numbered BOOK LINES in the message. You don't know what happens after Chapter ${q.chapter}.
 - You may have seen this book before. Never use that. Don't use, hint at or confirm anything about the book that is not in the BOOK LINES.
 - One exception: you may explain what a word or phrase in the BOOK LINES means.
+- Use only names written in the BOOK LINES, the chat or the question. Never bring in a name you know from elsewhere, not even for the storyteller. If the lines don't name someone, say who they are without a name.
 
 FIELDS
 - kind:

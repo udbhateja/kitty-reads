@@ -6,6 +6,7 @@
 // Out: { questions: [{ question, choices: four strings, right: 0 to 3, quote: { chapter, text } }] }
 //      5 or 6 checked questions. The app shows 5; a 6th is a spare in case the app's own check drops one.
 //      The AI is asked for 7, so one bad question can be dropped without asking again.
+//      In other languages a second AI call checks each right choice against its line (check.ts).
 //
 // Questions and choices are in English letters. The quote is the book's own line, never the AI's words.
 // One quiz counts as one "ask" use, so it shares the 50 AI questions a day.
@@ -14,6 +15,7 @@ import { isEnglishLetters, isLanguage, type Language } from "../_shared/language
 import { askSarvam, BadReply } from "../_shared/sarvam.ts";
 import { chapterNumber, HttpError, list, object, serveJson, takeAIUse, text } from "../_shared/server.ts";
 import { type Line, numberLines, type Passage } from "../ask/lines.ts";
+import { checkedByAI } from "./check.ts";
 import { QUIZ_SCHEMA, quizMessages } from "./prompt.ts";
 
 /** The app shows this many. */
@@ -69,16 +71,20 @@ serveJson(async (input, userId) => {
 
   await takeAIUse(userId, "ask");
 
-  return await askSarvam({
+  const made = await askSarvam({
     name: "book_quiz",
     schema: QUIZ_SCHEMA,
     messages,
     maxTokens: 2500,
-    check: (json) => ({ questions: goodQuestions(json.questions, lines, language) }),
+    check: (json) => goodQuestions(json.questions, lines, language),
   });
+  // In other languages a second AI check drops questions whose right choice is not really right.
+  const questions = await checkedByAI(made, language);
+  if (questions.length < NEEDED) throw new HttpError(502, "bad_reply");
+  return { questions: questions.slice(0, MOST) };
 });
 
-/** Every usable question, with its choices shuffled. Throws when fewer than 5 are usable. */
+/** Every usable question, with its choices shuffled. Throws when fewer than 5 are usable. All are kept, so the second check has spares. */
 function goodQuestions(value: unknown, lines: Line[], language: Language): QuizQuestion[] {
   if (!Array.isArray(value)) throw new BadReply("questions must be a list");
   const good: QuizQuestion[] = [];
@@ -89,7 +95,7 @@ function goodQuestions(value: unknown, lines: Line[], language: Language): QuizQ
     else good.push(shuffled(result));
   });
   if (good.length < NEEDED) throw new BadReply(problems.join("; ") || `make ${NEEDED} questions`);
-  return good.slice(0, MOST);
+  return good;
 }
 
 /** The question ready to use, or what is wrong with it. */
