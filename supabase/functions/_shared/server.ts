@@ -101,6 +101,22 @@ export async function serverSelect(query: string): Promise<unknown[]> {
   return await reply.json();
 }
 
+/** Adds one row with the server's key, which skips the access rules. Gives the new row back. */
+export async function serverInsert(table: string, row: Record<string, unknown>): Promise<unknown> {
+  const reply = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/${table}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: supabaseKey("SUPABASE_SECRET_KEYS"),
+      Prefer: "return=representation",
+    },
+    body: JSON.stringify(row),
+  });
+  if (!reply.ok) throw new Error(`Adding to ${table} failed: ${reply.status}`);
+  const rows = await reply.json();
+  return Array.isArray(rows) ? rows[0] : rows;
+}
+
 /** Runs one of the database functions that only our server may run, and returns its result. */
 export async function serverRpc(name: string, args: Record<string, unknown>): Promise<unknown> {
   const reply = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/${name}`, {

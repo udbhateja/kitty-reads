@@ -2,12 +2,14 @@
 // Answers a question about the book, using only passages from chapters the reader has reached.
 //
 // In:  { bookTitle, author?, chapter, language, question, selectedLine?: { chapter, text },
-//        passages: [{ chapter, text }], history?: [{ from: "reader" | "member", text }] }
+//        passages: [{ chapter, text }], history?: [{ from: "reader" | "member", text }],
+//        club?: { clubId, aiMember: 1 to 3 } }
 //      `language` comes from translate-question, which runs first.
 // Out: { kind: "answer" | "spoiler" | "not_found", answer, voiceText,
 //        quote: { chapter, text } | null, suggestions: two strings, or none if they were bad }
 //
 // `answer` is in English letters, for the chat. `voiceText` is only for the voice.
+// With `club`, the answer is also posted in that club's chat, and `messageId` is its id (club.ts).
 // Before it goes back, Sarvam Prism checks that it gives nothing away (spoilerCheck.ts).
 
 import { gurmukhiToEnglish } from "../_shared/gurmukhi.ts";
@@ -17,6 +19,7 @@ import {
   chapterNumber, chatHistory, HttpError, list, object, serveJson, takeAIUse, text,
 } from "../_shared/server.ts";
 import { MAX_VOICE_TEXT } from "../_shared/voice.ts";
+import { clubToAnswerIn, postInClub } from "./club.ts";
 import { numberLines, type Passage } from "./lines.ts";
 import { outsideNames } from "./names.ts";
 import { ANSWER_SCHEMA, answerMessages } from "./prompt.ts";
@@ -44,6 +47,9 @@ serveJson(async (input, userId) => {
   const messages = answerMessages({ ...question, selectedLine: selected?.text ?? null, history }, lines);
   // What the reader has seen: a name from anywhere else came from the model's own memory.
   const seen = [...lines.map((line) => line.text), question.question, selected?.text ?? "", ...history.map((turn) => turn.text)];
+
+  // Checked before Sarvam and the daily count, so a wrong club costs nothing.
+  const club = await clubToAnswerIn(body.club, userId, chapter);
 
   // One use covers the answer and its spoiler check.
   await takeAIUse(userId, "ask");
@@ -97,7 +103,9 @@ serveJson(async (input, userId) => {
       };
     },
   });
-  return await withoutSpoilers(reply, question);
+  const checked = await withoutSpoilers(reply, question);
+  if (!club) return checked;
+  return { ...checked, messageId: await postInClub(club, userId, checked, language) };
 });
 
 function usableSuggestions(value: unknown): string[] | null {
