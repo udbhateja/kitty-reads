@@ -1,7 +1,7 @@
 import StoreKit
 import SwiftUI
 
-/// Settings: my name, my membership, Restore, Terms and Privacy.
+/// Settings: my name, my membership, Restore, Sign out, Terms and Privacy.
 /// It opens from the settings icon on Home (DESIGN.md, section 5, "Settings").
 struct SettingsView: View {
     @State private var model: SettingsModel
@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var isManaging = false
     @FocusState private var isTyping: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: SettingsModel) {
         _model = State(initialValue: model)
@@ -27,6 +28,8 @@ struct SettingsView: View {
                     }
                     NamePart(model: model)
                     MembershipPart(model: model, onManage: { isManaging = true })
+                        .padding(.top, 28)
+                    SignOutButton(model: model, onTap: askToSignOut)
                         .padding(.top, 28)
                 }
                 // A strip sits 14 pt under the header.
@@ -66,10 +69,36 @@ struct SettingsView: View {
                 AccessibilityNotification.Announcement(SettingsNote.words(for: note)).post()
             }
         }
+        // The screen behind doesn't change. A tap outside means cancel.
+        .overlay {
+            if model.asksToSignOut {
+                PaperMessage(
+                    title: SettingsWords.signOutTitle,
+                    text: SettingsWords.signOutText,
+                    mainButton: SettingsWords.signOut,
+                    otherButton: SettingsWords.cancel,
+                    onMain: confirmSignOut,
+                    onOther: cancelSignOut
+                )
+                .transition(.move(edge: .bottom))
+            }
+        }
         .manageSubscriptionsSheet(isPresented: $isManaging)
         .fullScreenCover(item: $model.paywall) { paywall in
             PaywallView(model: paywall, onClose: model.closePaywall)
         }
+    }
+
+    private func askToSignOut() {
+        withMotion(Motion.removeMessage, reduceMotion: reduceMotion) { model.askToSignOut() }
+    }
+
+    private func cancelSignOut() {
+        withMotion(Motion.removeMessage, reduceMotion: reduceMotion) { model.cancelSignOut() }
+    }
+
+    private func confirmSignOut() {
+        Task { await model.confirmSignOut() }
     }
 
     private struct RenewalKey: Equatable {
@@ -99,6 +128,9 @@ private struct SettingsNote: View {
         case .nameNotLoaded:
             NoteStrip(icon: "exclamationmark.triangle.fill", text: Self.words(for: note),
                       buttonTitle: SettingsWords.tryAgain) { await model.loadName() }
+        case .signOutFailed:
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: Self.words(for: note),
+                      buttonTitle: SettingsWords.tryAgain) { await model.confirmSignOut() }
         }
     }
 
@@ -107,7 +139,7 @@ private struct SettingsNote: View {
         case .offline: SettingsWords.offline
         case .nothingToRestore: MembershipWords.nothingToRestore
         case .restoreFailed: MembershipWords.didntGoThrough
-        case .nameNotSaved, .nameNotLoaded: SettingsWords.didntWork
+        case .nameNotSaved, .nameNotLoaded, .signOutFailed: SettingsWords.didntWork
         }
     }
 }
@@ -226,6 +258,23 @@ private struct MembershipPart: View {
         bottomRight: CGSize(width: 3, height: 0),
         bottomLeft: CGSize(width: 0, height: 3)
     )
+}
+
+/// "Sign out": full width, outlined, 50 pt high. It opens the sign-out message.
+private struct SignOutButton: View {
+    let model: SettingsModel
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            Text(SettingsWords.signOut)
+                .frame(maxWidth: .infinity, minHeight: 34)
+        }
+        .buttonStyle(.paper(.outlined))
+        .disabled(!model.canSignOut && !model.isSigningOut)
+        .paperLoading(model.isSigningOut)
+        .padding(.horizontal, Spacing.screenEdge)
+    }
 }
 
 /// "Your name" and "Membership".
@@ -418,11 +467,17 @@ private enum SettingsPreview {
     static func model(store: FakeMembershipStore = FakeMembershipStore(), online: Bool = true) -> SettingsModel {
         let membership = Membership(store: store)
         Task { await membership.check() }
+        let defaults = UserDefaults(suiteName: "SettingsPreview") ?? .standard
+        let folder = URL.temporaryDirectory.appending(path: "SettingsPreview", directoryHint: .isDirectory)
+        let clubs = MyClubs(service: FakeClubService(myUserID: UUID()),
+                            cache: ClubCache(folder: folder.appending(path: "Clubs")))
         return SettingsModel(
             membership: membership,
             profile: FakeProfileService(),
             network: FakeNetworkStatus(isOnline: online),
-            defaults: UserDefaults(suiteName: "SettingsPreview") ?? .standard
+            signOut: SignOut(auth: FakeBackend(), cleanup: SignOutCleanup(
+                clubs: clubs, recaps: RecapStore(folder: folder.appending(path: "Recaps")), defaults: defaults)),
+            defaults: defaults
         )
     }
 }

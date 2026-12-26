@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// What Settings shows (DESIGN.md, section 5, "Settings"): my name, my membership,
-/// "Become a member" and "Restore".
+/// "Become a member", "Restore" and "Sign out".
 @MainActor
 @Observable
 final class SettingsModel {
@@ -18,6 +18,8 @@ final class SettingsModel {
         case nameNotSaved
         /// "That didn't work." with "Try again": the name didn't load.
         case nameNotLoaded
+        /// "That didn't work." with "Try again": the phone is still signed in.
+        case signOutFailed
     }
 
     /// The name my club sees. Nil until it is known.
@@ -34,11 +36,15 @@ final class SettingsModel {
     private(set) var restoredPlan: MemberPlan?
     /// The paywall, while it is open.
     var paywall: PaywallModel?
+    /// The sign-out message is open.
+    private(set) var asksToSignOut = false
+    private(set) var isSigningOut = false
 
     let membership: Membership
     private let profile: any ProfileService
     private let network: any NetworkStatus
     private let defaults: UserDefaults
+    private let signOut: SignOut
     private var problem: Note?
 
     /// The last name from the server, so Settings shows it with no internet too.
@@ -48,11 +54,13 @@ final class SettingsModel {
         membership: Membership,
         profile: any ProfileService,
         network: any NetworkStatus,
+        signOut: SignOut,
         defaults: UserDefaults = .standard
     ) {
         self.membership = membership
         self.profile = profile
         self.network = network
+        self.signOut = signOut
         self.defaults = defaults
         name = defaults.string(forKey: Self.nameKey)
     }
@@ -95,7 +103,10 @@ final class SettingsModel {
     /// With no internet it still opens the paywall, which says so itself.
     var canJoin: Bool { !isRestoring }
 
-    var canRestore: Bool { !isOffline && !isRestoring && !isSaving }
+    var canRestore: Bool { !isOffline && !isRestoring && !isSaving && !isSigningOut }
+
+    /// Works with no internet too: then it signs out on the phone only.
+    var canSignOut: Bool { !isRestoring && !isSaving && !isSigningOut }
 
     /// "Save" needs a name that isn't only spaces, and internet.
     var canSave: Bool { !GuestName.trimmed(draft).isEmpty && !isOffline && !isSaving }
@@ -186,6 +197,32 @@ final class SettingsModel {
         }
     }
 
+    /// "Sign out": the sign-out message opens.
+    func askToSignOut() {
+        guard canSignOut else { return }
+        isEditing = false
+        clearProblem()
+        asksToSignOut = true
+    }
+
+    /// "Cancel", or a tap outside the message. Nothing changes.
+    func cancelSignOut() {
+        asksToSignOut = false
+    }
+
+    /// The message's "Sign out", and "Try again" after it didn't work.
+    /// Signs out, then clears the clubs and recordings on the phone. Login then shows by itself.
+    func confirmSignOut() async {
+        asksToSignOut = false
+        guard canSignOut else { return }
+        if problem == .signOutFailed { problem = nil }
+        isSigningOut = true
+        defer { isSigningOut = false }
+        if await !signOut.run() {
+            problem = .signOutFailed
+        }
+    }
+
     /// "Become a member".
     func openPaywall() {
         guard showsJoin, canJoin else { return }
@@ -223,6 +260,9 @@ nonisolated enum SettingsWords {
     static let didntWork = "That didn’t work."
     static let tryAgain = "Try again"
     static let loadingName = "Loading your name"
+    static let signOut = "Sign out"
+    static let signOutTitle = "Sign out?"
+    static let signOutText = "You're a guest, so you can't sign back in to this account. Your clubs, chats and recaps go with it."
 
     /// "Renews on 25 Dec 2027" or "Ends on 25 Dec 2027".
     static func term(_ renewal: Renewal, locale: Locale) -> String {

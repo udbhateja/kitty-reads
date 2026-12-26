@@ -307,11 +307,16 @@ struct SettingsModelTests {
         network: FakeNetworkStatus? = nil,
         defaults saved: UserDefaults? = nil
     ) -> SettingsModel {
-        SettingsModel(
+        let saved = saved ?? defaults()
+        let folder = URL.temporaryDirectory.appending(path: "Settings \(UUID().uuidString)", directoryHint: .isDirectory)
+        let clubs = MyClubs(service: FakeClubService(myUserID: UUID()), cache: ClubCache(folder: folder.appending(path: "Clubs")))
+        return SettingsModel(
             membership: Membership(store: store, defaults: defaults()),
             profile: profile,
             network: network ?? FakeNetworkStatus(isOnline: online),
-            defaults: saved ?? defaults()
+            signOut: SignOut(auth: FakeBackend(), cleanup: SignOutCleanup(
+                clubs: clubs, recaps: RecapStore(folder: folder.appending(path: "Recaps")), defaults: saved)),
+            defaults: saved
         )
     }
 

@@ -51,6 +51,8 @@ final class LoginModel {
             phase = .signedIn
         } else if phase == .checking || phase == .signedIn {
             // Not while a name is being saved, or after it didn't work.
+            // After a sign-out the field is empty, as on a fresh install.
+            if phase == .signedIn { name = "" }
             phase = .typing
         }
     }

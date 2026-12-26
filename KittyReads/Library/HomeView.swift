@@ -106,7 +106,8 @@ struct HomeView: View {
                 SettingsView(model: SettingsModel(
                     membership: membership,
                     profile: AppProfile.make(),
-                    network: model.network
+                    network: model.network,
+                    signOut: AppSignOut.make(clubs: model.clubs)
                 ))
             }
         }
