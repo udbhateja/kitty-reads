@@ -12,7 +12,7 @@
 // Questions and choices are in English letters. The quote is the book's own line, never the AI's words.
 // One quiz counts as one "ask" use, so it shares the 50 AI questions a day.
 
-import { isEnglishLetters, isLanguage, type Language } from "../_shared/languages.ts";
+import { isEnglishLetters, isLanguage, type Language, LANGUAGES } from "../_shared/languages.ts";
 import { askSarvam, BadReply } from "../_shared/sarvam.ts";
 import { chapterNumber, HttpError, list, object, serveJson, takeAIUse, text } from "../_shared/server.ts";
 import { type Line, numberLines, type Passage } from "../ask/lines.ts";
@@ -77,7 +77,7 @@ serveJson(async (input, userId) => {
     schema: QUIZ_SCHEMA,
     messages,
     maxTokens: 2500,
-    check: (json) => goodQuestions(json.questions, lines, language),
+    check: (json, lastTry) => goodQuestions(json.questions, lines, language, lastTry),
   });
   // In other languages a second AI check drops questions whose right choice is not really right.
   // When it leaves fewer than 5, it is more likely wrong than the quiz (it once kept 0 of 7 good
@@ -89,12 +89,12 @@ serveJson(async (input, userId) => {
 });
 
 /** Every usable question, with its choices shuffled. Throws when fewer than 5 are usable. All are kept, so the second check has spares. */
-function goodQuestions(value: unknown, lines: Line[], language: Language): QuizQuestion[] {
+function goodQuestions(value: unknown, lines: Line[], language: Language, lastTry = false): QuizQuestion[] {
   if (!Array.isArray(value)) throw new BadReply("questions must be a list");
   const good: QuizQuestion[] = [];
   const problems: string[] = [];
   value.forEach((item, index) => {
-    const result = checkQuestion(item, lines, good, language);
+    const result = checkQuestion(item, lines, good, language, lastTry);
     if (typeof result === "string") problems.push(`question ${index + 1}: ${result}`);
     else good.push(shuffled(result));
   });
@@ -103,7 +103,13 @@ function goodQuestions(value: unknown, lines: Line[], language: Language): QuizQ
 }
 
 /** The question ready to use, or what is wrong with it. */
-function checkQuestion(item: unknown, lines: Line[], earlier: QuizQuestion[], language: Language): QuizQuestion | string {
+function checkQuestion(
+  item: unknown,
+  lines: Line[],
+  earlier: QuizQuestion[],
+  language: Language,
+  lastTry = false,
+): QuizQuestion | string {
   if (typeof item !== "object" || item === null) return "not an object";
   const { question, choices, right, line, proof, rightInEnglish } = item as Record<string, unknown>;
 
@@ -119,6 +125,11 @@ function checkQuestion(item: unknown, lines: Line[], earlier: QuizQuestion[], la
   const answers = choices.map((choice: string) => choice.trim());
   if (answers.some((choice) => choice.length > MAX_CHOICE)) return "a choice is too long";
   if (!answers.every(isEnglishLetters)) return "choices must use English letters only";
+  // In another language, a choice left in English ("a married couple named Barrymore") stands out.
+  // The last try lets it through, so the reader still gets a quiz.
+  if (language !== "en-IN" && !lastTry && answers.some((choice) => inEnglish(choice, language))) {
+    return `write every choice in ${LANGUAGES[language].name}, not in English`;
+  }
   if (new Set(answers.map(plain)).size !== 4) return "choices must be 4 different answers";
 
   if (!Number.isInteger(right) || (right as number) < 0 || (right as number) > 3) return "right must be 0, 1, 2 or 3";
@@ -162,6 +173,17 @@ function shuffled(question: QuizQuestion): QuizQuestion {
     [order[i], order[j]] = [order[j], order[i]];
   }
   return { ...question, choices: order.map((i) => question.choices[i]), right: order.indexOf(question.right) };
+}
+
+// Small English words that no Indian language typed in English letters uses. "the" is Hindi and Punjabi
+// too ("log the"), and "to" and "is" are Hindi, so they don't count.
+const ENGLISH_WORDS = new Set("a an of his her their its was were and named with on at from by".split(" "));
+
+/** True when the choice has a small English word, so it was left in English. */
+function inEnglish(choice: string, language: Language): boolean {
+  const words = plain(choice).split(" ");
+  const theCounts = language !== "hi-IN" && language !== "pa-IN";
+  return words.some((word) => ENGLISH_WORDS.has(word) || (theCounts && word === "the"));
 }
 
 /** True when the choice has a word that carries meaning and is in the line too ("carrying" matches "carry"). */
