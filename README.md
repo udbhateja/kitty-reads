@@ -6,6 +6,10 @@ Built for the Sarvam Year-End Hackathon 2026, Read More Books track.
 
 **Demo video:** https://youtube.com/shorts/cGlGK0Yw4Xo
 
+| Read | Ask in your language | No spoilers | Quiz |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/reader.png" width="200" alt="The reader on Chapter 2 of The Hound of the Baskervilles, with an Ask button"> | <img src="docs/screenshots/ask.png" width="200" alt="Margo answers a Hindi question and quotes the line from Chapter 1"> | <img src="docs/screenshots/spoiler.png" width="200" alt="Margo does not say who the killer is, because Chapter 3 is still closed"> | <img src="docs/screenshots/quiz.png" width="200" alt="A quiz question on Chapter 1 in Hindi, with four choices"> |
+
 ## Run the app
 
 You need a Mac with Xcode (we use Xcode 27.2). The app runs on iPhone with iOS 26 or later.
@@ -18,6 +22,14 @@ The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig).
 
 **Buying is free.** Go to Settings (the gear on Home) and tap **Become a member**. The app uses a StoreKit test file, [`Config/KittyReads.storekit`](Config/KittyReads.storekit), so there are no real payments. Start the app with ⌘R from Xcode: if you open it again from the Home Screen, prices may not load.
 
+## Try it in 2 minutes
+
+1. Type a name and tap **Continue**.
+2. Tap **Find a book** and search for `Hound of the Baskervilles`. Tap **Download** on the first result, then **Read**.
+3. Tap **Ask**, then the keyboard button. Ask `Dr. Mortimer ki stick par kya likha tha?` Margo answers in Hindi and shows the line from Chapter 1.
+4. Now ask `Who is the killer?` Margo won't say: later chapters are still closed.
+5. Go back to the book. Tap **Chapter 1 of 15**, tap chapter **2**, then **Go to Chapter 2**. Open the chapter list again and tap **Quiz me on Chapter 1**.
+
 ## What works today
 
 - **Guest login:** type a name. No email or password.
@@ -27,7 +39,7 @@ The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig).
 - **Translate:** select a line and tap Translate to read it in your language.
 - **Your language:** English, Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. Answers show in English letters.
 - **Voice:** ask by talking, and tap Listen to hear an answer.
-- **Quiz:** 5 questions on the chapters you have finished. Open it from the chapter list.
+- **Quiz:** up to 5 questions on the chapters you have finished. Open it from the chapter list.
 - **Clubs:** start one, or join with a code. Live chat, and see which chapter each friend is on. A message from a later chapter stays hidden until you get there, unless its sender shares it with everyone. Clubs read free books only.
 - **Ask AI in the club:** an AI member answers in the club chat. Friends who are behind you don't see the answer until they catch up.
 - **Meeting recap:** record a meeting in the room on one phone, name each voice, and get a short summary and who said what.
@@ -59,14 +71,14 @@ The app never calls Sarvam directly. Our Supabase Edge Functions in [`supabase/f
 
 | Edge Function | What it does | Sarvam model |
 | --- | --- | --- |
-| `translate-question` | Finds the question's language and prepares the book search | Sarvam 105B (`sarvam-105b-conversations`) |
-| `ask` | Answers from the book, also in club chat, then checks for spoilers | Sarvam 105B and Prism (`sarvam-prism`) |
-| `translate-line` | Puts a picked line into your language | Sarvam Translate (`mayura:v1`) |
-| `hear-question` | Turns a spoken question into text | Saaras (`saaras:v4`) |
-| `speak-answer` | Reads an answer aloud | Bulbul (`bulbul:v3`) |
-| `make-quiz` | Makes and checks the quiz | Sarvam 105B |
-| `hear-meeting` | Turns a meeting recording into text, with the speakers kept apart | Saaras (`saaras:v4`) |
-| `make-recap` | Writes the summary and who said what | Sarvam 105B |
+| [`translate-question`](supabase/functions/translate-question/index.ts) | Finds the question's language and prepares the book search | Sarvam 105B (`sarvam-105b-conversations`) |
+| [`ask`](supabase/functions/ask/index.ts) | Answers from the book, also in club chat, then checks for spoilers | Sarvam 105B and Prism (`sarvam-prism`) |
+| [`translate-line`](supabase/functions/translate-line/index.ts) | Puts a picked line into your language | Sarvam Translate (`mayura:v1`) |
+| [`hear-question`](supabase/functions/hear-question/index.ts) | Turns a spoken question into text | Saaras (`saaras:v4`) |
+| [`speak-answer`](supabase/functions/speak-answer/index.ts) | Reads an answer aloud | Bulbul (`bulbul:v3`) |
+| [`make-quiz`](supabase/functions/make-quiz/index.ts) | Makes and checks the quiz | Sarvam 105B |
+| [`hear-meeting`](supabase/functions/hear-meeting/index.ts) | Turns a meeting recording into text, with the speakers kept apart | Saaras (`saaras:v4`) |
+| [`make-recap`](supabase/functions/make-recap/index.ts) | Writes the summary and who said what | Sarvam 105B |
 
 ## Run the tests
 
