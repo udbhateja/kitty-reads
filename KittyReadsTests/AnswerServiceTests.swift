@@ -164,6 +164,67 @@ struct AnswerServiceTests {
         }
     }
 
+    /// Ticket 10.5 (and 4.10): the Hound's real layout. The cover, the title page, a front file
+    /// with no contents entry, and "Contents" all show as "Chapter 1" in the reader's header,
+    /// but none of them is a Chapter 1 passage for `ask`.
+    @Test func frontMatterLabelledChapter1IsNeverSent() async throws {
+        let readingOrder = ["wrap.xhtml", "h-0.xhtml", "h-1.xhtml", "h-2.xhtml", "h-3.xhtml", "h-4.xhtml", "h-18.xhtml"]
+        let chapters = BookChapters(
+            readingOrder: readingOrder,
+            tableOfContents: [
+                .init(title: "THE HOUND OF THE BASKERVILLES", href: "h-0.xhtml#pgepubid00000"),
+                .init(title: "Another Adventure of Sherlock Holmes", href: "h-0.xhtml#pgepubid00001"),
+                .init(title: "Contents", href: "h-2.xhtml#pgepubid00002"),
+                .init(title: "Chapter 1. Mr. Sherlock Holmes", href: "h-3.xhtml#pgepubid00003"),
+                .init(title: "Chapter 2. The Curse of the Baskervilles", href: "h-4.xhtml#pgepubid00004"),
+                .init(title: "THE FULL PROJECT GUTENBERG™ LICENSE", href: "h-18.xhtml#pg-footer-heading"),
+            ],
+            bookTitle: "The Hound of the Baskervilles"
+        )
+        // The reader labels every front file "Chapter 1".
+        for front in ["wrap.xhtml", "h-0.xhtml", "h-1.xhtml"] {
+            #expect(chapters.chapter(at: front) == 1)
+            #expect(chapters.storyChapter(at: front) == nil)
+        }
+        let paragraphs = [
+            ("wrap.xhtml", "Cover"),
+            ("h-0.xhtml", "Another Adventure of Sherlock Holmes"),
+            ("h-1.xhtml", "Spoiler note: Stapleton owns the phosphorus hound."),
+            ("h-2.xhtml", "Chapter 1. Mr. Sherlock Holmes Chapter 14. The Hound of the Baskervilles"),
+            ("h-3.xhtml", "Chapter 1. Mr. Sherlock Holmes"),
+            ("h-3.xhtml", "Mr. Sherlock Holmes was seated at the breakfast table."),
+            ("h-4.xhtml", "Dr. Mortimer drew a manuscript from his pocket."),
+            ("h-18.xhtml", "THE FULL PROJECT GUTENBERG LICENSE"),
+        ].map { BookText.Paragraph(file: $0.0, text: $0.1) }
+        let book = BookIndex(BookText(
+            title: "The Hound of the Baskervilles", author: nil, language: "English",
+            chapters: BookText.chapters(from: paragraphs, chapters: chapters)
+        ))
+        let fake = try await backend(searchText: "Who owns the hound? Stapleton phosphorus adventure breakfast")
+
+        for wantsOverview in [false, true] {
+            _ = try await ServerAnswerService(server: fake).answer(
+                ReaderQuestion(text: "Who owns the hound?", reachedChapter: 1, wantsOverview: wantsOverview),
+                in: book
+            )
+        }
+
+        let sent = await fake.sentBodies
+        for (function, body) in sent {
+            let text = String(decoding: body, as: UTF8.self).lowercased()
+            for word in ["stapleton", "phosphorus", "another adventure", "chapter 14"] {
+                #expect(!text.contains(word), "\(function) sent “\(word)” from the front matter")
+            }
+        }
+        let asks = sent.filter { $0.function == "ask" }
+        #expect(asks.count == 2)
+        for (_, body) in asks {
+            let ask = try JSONDecoder().decode(SentAsk.self, from: body)
+            #expect(ask.passages.allSatisfy { $0.chapter == 1 && $0.text.contains("breakfast table") })
+            #expect(!ask.passages.isEmpty)
+        }
+    }
+
     @Test func selectedLinesPassageIsSent() async throws {
         let fake = try await backend(searchText: "Why does this matter?")
         let line = BookPassage(chapter: 1, text: "Mira carried a brass lantern")

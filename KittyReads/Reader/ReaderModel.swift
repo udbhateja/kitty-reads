@@ -283,6 +283,14 @@ final class ReaderModel {
 
     // MARK: Chapter list
 
+    /// True on the cover, the title page and the other pages before Chapter 1's own file.
+    /// They count as Chapter 1, so its row is the current one, but tapping it must still open
+    /// the story (ticket 10.5).
+    var isBeforeChapterOne: Bool {
+        guard let chapters, let pageHref, chapters.chapter(at: pageHref) != nil else { return false }
+        return chapters.storyChapter(at: pageHref) == nil
+    }
+
     /// The skip message for a tapped chapter, or nil when it is already reached
     /// and opens with no message.
     func skipOffer(for chapter: Int) -> SkipOffer? {
@@ -292,8 +300,10 @@ final class ReaderModel {
     /// Shows the start of a chapter, or where `link` points in it. Going to a later chapter
     /// is never blocked: it unlocks every chapter before it, and the AI member, quiz and
     /// club may use them.
+    /// Chapter 1 starts where the story starts, also when the title page is in its file.
     func go(toChapter chapter: Int, link: String? = nil) {
         guard let chapters, (1...chapters.count).contains(chapter) else { return }
+        let link = link ?? (chapter == 1 ? chapters.firstChapterHref : nil)
         let before = progress
         progress.go(to: chapter)
         chapterFraction = 0

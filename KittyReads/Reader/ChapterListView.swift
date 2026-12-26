@@ -72,6 +72,9 @@ struct ChapterListView: View {
 
     private func tapped(_ row: ChapterRow) {
         switch row.state {
+        case .current where row.number == 1 && model.isBeforeChapterOne:
+            // On the cover or title page: Chapter 1 is "current", but the story hasn't started.
+            go(to: 1)
         case .current:
             dismiss()
         case .read:

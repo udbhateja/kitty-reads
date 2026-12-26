@@ -408,6 +408,51 @@ struct ReaderModelTests {
         #expect(reader.reachedChapter == 2)
     }
 
+    /// 10.5: on the cover, Chapter 1 is the current row, but tapping it must open the story.
+    @Test func theCoverAndTitlePageAreBeforeChapterOne() async {
+        let reader = model()
+        await reader.open()
+        #expect(!reader.isBeforeChapterOne) // No page shown yet.
+        for front in ["cover.xhtml", "title.xhtml"] {
+            reader.moved(to: place(front, 0.5))
+            #expect(reader.currentChapter == 1)
+            #expect(reader.isBeforeChapterOne, "\(front) is before the story")
+        }
+        reader.go(toChapter: 1)
+        let chapters = FakeBookOpener.sampleChapters
+        #expect(reader.jump?.chapter == 1)
+        #expect(reader.jump?.file == chapters.chapters[0].startFile)
+        #expect(reader.jump?.link == nil)
+
+        reader.moved(to: place("ch1.xhtml", 0))
+        #expect(!reader.isBeforeChapterOne)
+        reader.moved(to: place("ch2.xhtml", 0))
+        #expect(!reader.isBeforeChapterOne)
+    }
+
+    /// Pride and Prejudice starts Chapter 1 in the title page's file, so the jump goes to its link.
+    @Test func chapterOneInTheTitlePagesFileOpensAtItsLink() async {
+        let chapters = BookChapters(
+            readingOrder: ["wrap.xhtml", "h-0.xhtml", "h-1.xhtml", "h-2.xhtml"],
+            tableOfContents: [
+                .init(title: "PRIDE. and PREJUDICE", href: "h-0.xhtml#title"),
+                .init(title: "Chapter I.", href: "h-0.xhtml#c1"),
+                .init(title: "CHAPTER XI.", href: "h-1.xhtml#c11"),
+                .init(title: "THE FULL PROJECT GUTENBERG™ LICENSE", href: "h-2.xhtml#pg-footer-heading"),
+            ],
+            bookTitle: "Pride and Prejudice"
+        )
+        let reader = model(opener: FakeBookOpener(chapters: chapters))
+        await reader.open()
+        reader.moved(to: place("wrap.xhtml", 0))
+        #expect(reader.isBeforeChapterOne)
+        reader.go(toChapter: 1)
+        #expect(reader.jump?.link == "h-0.xhtml#c1")
+        // Other chapters open at their file's top.
+        reader.go(toChapter: 2)
+        #expect(reader.jump?.link == nil)
+    }
+
     @Test func theLastChapterHasNoNextOne() async {
         let reader = model()
         await reader.open()
