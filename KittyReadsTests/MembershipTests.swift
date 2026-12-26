@@ -388,3 +388,24 @@ struct MembershipTests {
         #expect(membership.approvedLater == nil)
     }
 }
+
+/// Ticket 11.3.1: the paywall shows SPEC.md's whole table. Only the books row is enforced.
+struct MemberTableRowsTests {
+    @Test func allFiveRowsFromTheSpecInOrder() {
+        #expect(MembershipWords.rows.map(\.name) == [
+            "Books on your shelf", "Questions a day", "Talk and listen a day", "Clubs", "Meeting recaps",
+        ])
+        #expect(MembershipWords.rows.map(\.free) == ["3, plus your club’s book", "10", "3", "1", "None"])
+        #expect(MembershipWords.rows.map(\.member) == ["No limit", "100", "30", "No limit", "1 a day"])
+    }
+
+    @Test func voiceOverReadsEachRowAsOneThing() {
+        #expect(MembershipWords.rows.map(\.spoken) == [
+            "Books on your shelf. Free, 3, plus your club’s book. Member, No limit.",
+            "Questions a day. Free, 10. Member, 100.",
+            "Talk and listen a day. Free, 3. Member, 30.",
+            "Clubs. Free, 1. Member, No limit.",
+            "Meeting recaps. Free, None. Member, 1 a day.",
+        ])
+    }
+}

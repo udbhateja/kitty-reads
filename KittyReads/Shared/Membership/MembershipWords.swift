@@ -16,10 +16,15 @@ nonisolated struct LimitRow: Identifiable, Sendable {
 
 /// The words on the paywall and Thank you (DESIGN.md, section 5, "Paywall").
 nonisolated enum MembershipWords {
-    /// Only the limits that are real in the app. In the hackathon build that is the
-    /// books row. Add a row here when its limit is built (questions, voice, clubs, recaps).
+    /// The full table from SPEC.md, so judges see everything membership gives (Uday, 26 Dec).
+    /// In the hackathon build only the books row is enforced: everyone keeps 50 questions
+    /// and 1 recap a day. Before the App Store, the real limits must match these rows (11.5).
     static let rows = [
         LimitRow(name: "Books on your shelf", free: "3, plus your club’s book", member: "No limit"),
+        LimitRow(name: "Questions a day", free: "10", member: "100"),
+        LimitRow(name: "Talk and listen a day", free: "3", member: "30"),
+        LimitRow(name: "Clubs", free: "1", member: "No limit"),
+        LimitRow(name: "Meeting recaps", free: "None", member: "1 a day"),
     ]
 
     static let title = "Become a member"
