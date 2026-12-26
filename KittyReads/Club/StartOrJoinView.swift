@@ -375,6 +375,7 @@ private struct JoinClubTab: View {
     }
 }
 
+#if DEBUG
 #Preview("Start") {
     NavigationStack {
         StartOrJoinView(
@@ -389,7 +390,6 @@ private struct JoinClubTab: View {
     }
 }
 
-#if DEBUG
 private struct PreviewShelf: BookShelf {
     func remove(_ book: ShelfBook) async throws {}
 

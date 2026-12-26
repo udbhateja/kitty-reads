@@ -435,6 +435,7 @@ private struct SettingsNameBar: View {
 
 // MARK: - Previews
 
+#if DEBUG
 #Preview("Free") {
     NavigationStack {
         SettingsView(model: SettingsPreview.model())
@@ -462,7 +463,6 @@ private struct SettingsNameBar: View {
     }
 }
 
-#if DEBUG
 private enum SettingsPreview {
     static func model(store: FakeMembershipStore = FakeMembershipStore(), online: Bool = true) -> SettingsModel {
         let membership = Membership(store: store)
