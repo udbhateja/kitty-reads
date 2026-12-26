@@ -9,6 +9,8 @@ struct SearchBar: View {
     let isSearching: Bool
     let onSearch: () -> Void
     let onClear: () -> Void
+    /// True while something covers the screen, such as the paywall or Files. The keyboard goes down.
+    var hidesKeyboard = false
 
     @FocusState private var isFocused: Bool
     /// The cursor goes in once, when Find a book opens. Not again on the way back from a book.
@@ -30,6 +32,9 @@ struct SearchBar: View {
             guard !hasFocused else { return }
             hasFocused = true
             isFocused = true
+        }
+        .onChange(of: hidesKeyboard) { _, hides in
+            if hides { isFocused = false }
         }
     }
 

@@ -24,8 +24,13 @@ nonisolated struct ShelfBook: Identifiable, Hashable, Sendable {
 
     /// Picks the colors of the paper cover.
     var coverID: Int {
-        Int(id.split(separator: "-").last ?? "") ?? 0
+        let last = id.split(separator: "-").last ?? ""
+        // A Gutenberg number, or the first hex digits of an own book's fingerprint.
+        return Int(last) ?? Int(last.prefix(8), radix: 16) ?? 0
     }
+
+    /// An EPUB or PDF the reader added from Files. Clubs can't read it.
+    var isOwnBook: Bool { OwnBook.isOwn(id) }
 
     /// The free book's number at Gutenberg. nil for a book from somewhere else.
     var gutenbergID: Int? {
@@ -62,8 +67,13 @@ nonisolated enum RemoveWords {
     static let remove = "Remove it"
     static let keep = "Keep it"
 
-    /// - Parameter clubBook: I am in a club that reads this book.
-    static func text(clubBook: Bool) -> String {
+    /// - Parameters:
+    ///   - clubBook: I am in a club that reads this book.
+    ///   - ownBook: an EPUB or PDF I added from Files.
+    static func text(clubBook: Bool, ownBook: Bool = false) -> String {
+        if ownBook {
+            return "It comes off this phone. Your place is saved, so you can add it again and carry on."
+        }
         let text = "It comes off this phone. Your place is saved, so you can get it again and carry on."
         return clubBook ? text + " Your club will show “Get the book” again." : text
     }

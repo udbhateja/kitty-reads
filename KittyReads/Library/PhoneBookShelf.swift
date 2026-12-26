@@ -50,7 +50,8 @@ struct ReadiumBookDetailsReader: BookDetailsReader {
     }
 }
 
-/// The shelf: every EPUB in the books folder, with where the reader is in it.
+/// The shelf: every book file in the books folder (see `BookFormat`), downloaded or
+/// added from Files, with where the reader is in it.
 ///
 /// Each book is read once. Its details and cover are then kept in
 /// Application Support/Shelf, so Home opens fast and needs no internet.
@@ -107,7 +108,7 @@ final class PhoneBookShelf: BookShelf {
         let path = booksFolder.path(percentEncoded: false)
         guard FileManager.default.fileExists(atPath: path) else { return [] }
         return try FileManager.default.contentsOfDirectory(atPath: path)
-            .filter { $0.hasSuffix(".epub") }
+            .filter { name in BookFormat.allCases.contains { name.hasSuffix(".\($0.fileExtension)") } }
             .sorted()
     }
 

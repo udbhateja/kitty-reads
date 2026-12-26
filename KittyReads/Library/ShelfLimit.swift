@@ -18,6 +18,12 @@ nonisolated enum ShelfRule {
         guard !clubBooks.contains(id), !onShelf.contains(id) else { return false }
         return countedBooks(onShelf: onShelf, clubBooks: clubBooks) >= freeBooks
     }
+
+    /// True when a Free reader needs a membership to add a book of their own. Which book
+    /// is known only once it is picked, so it counts as a new one: it is never a club's book.
+    static func isFullForOwnBook(onShelf: Set<String>, clubBooks: Set<String>) -> Bool {
+        countedBooks(onShelf: onShelf, clubBooks: clubBooks) >= freeBooks
+    }
 }
 
 /// Decides whether a new book can go on the shelf, or the paywall opens first.
@@ -57,6 +63,26 @@ final class ShelfLimit {
             return true
         }
         return !ShelfRule.isFull(adding: id, onShelf: Set(onShelf).union(coming), clubBooks: clubBooks())
+    }
+
+    /// "Add my own EPUB or PDF" with 3 books that count opens the paywall instead of Files.
+    /// - Parameter coming: books downloading now. They count as if they were on the shelf.
+    func allowsAddingOwnBook(coming: Set<String>) async -> Bool {
+        if await membership.isMemberNow() { return true }
+        let onShelf: [String]
+        do {
+            onShelf = try await shelf.bookIDs()
+        } catch {
+            // Our own problem reading the folder. Never block a reader for it.
+            Self.log.error("The shelf can't be counted: \(error)")
+            return true
+        }
+        return !ShelfRule.isFullForOwnBook(onShelf: Set(onShelf).union(coming), clubBooks: clubBooks())
+    }
+
+    /// The paywall for "Add my own EPUB or PDF" with a full shelf.
+    func paywallForOwnBook() -> PaywallModel {
+        PaywallModel(reason: .ownBook, membership: membership, network: network)
     }
 
     /// The paywall for "Download" on a 4th book.

@@ -49,6 +49,7 @@ nonisolated enum MembershipWords {
     static let thankYou = "Thank you"
     static let goToMyBooks = "Go to my books"
     static let backToSettings = "Back to Settings"
+    static let backToFindABook = "Back to Find a book"
 
     /// "You are an Annual Member."
     static func youAre(_ plan: MemberPlan) -> String {

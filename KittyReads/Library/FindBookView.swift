@@ -7,6 +7,7 @@ struct FindBookView: View {
     @Environment(\.dismiss) private var dismiss
     /// True when Home pushed this screen. Then it shows the back arrow.
     @Environment(\.isPresented) private var isPresented
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,27 +19,55 @@ struct FindBookView: View {
                 hasWords: model.hasWords,
                 isSearching: model.isSearching,
                 onSearch: model.submit,
-                onClear: model.clear
+                onClear: model.clear,
+                hidesKeyboard: model.paywall != nil || model.isPickingFile
             )
             // Tucks under the header's torn edge.
             .padding(.top, -TornEdge.depth)
             .safeAreaPadding(.top, TornEdge.depth)
 
             ScrollView {
-                FindBookContent(model: model)
-                    .padding(.top, 18)
-                    .padding(.bottom, 20)
+                VStack(alignment: .leading, spacing: 18) {
+                    if let failure = model.importFailure {
+                        ImportFailureStrip(failure: failure)
+                    }
+                    FindBookContent(model: model)
+                    // At the largest text sizes a pinned bar would leave the page no room.
+                    if typeSize.isAccessibilitySize {
+                        addBar
+                    }
+                }
+                .padding(.top, 18)
+                .padding(.bottom, 20)
             }
             .scrollDismissesKeyboard(.interactively)
+
+            if !typeSize.isAccessibilitySize {
+                addBar
+            }
         }
         .background(Color.page)
         .toolbar(.hidden, for: .navigationBar)
+        .fileImporter(
+            isPresented: $model.isPickingFile,
+            allowedContentTypes: BookFormat.importable.map(\.contentType)
+        ) { result in
+            Task { await model.picked(result) }
+        }
         .navigationDestination(item: $model.bookToRead) { book in
             ReaderView(book: book)
         }
         // No back arrow and no swipe down: "Not now" is the way out.
         .fullScreenCover(item: $model.paywall) { paywall in
             PaywallView(model: paywall, onClose: model.closePaywall)
+        }
+    }
+}
+
+private extension FindBookView {
+    var addBar: some View {
+        AddOwnBookBar(isImporting: model.isImporting) {
+            await model.addOwnBook()
         }
     }
 }
@@ -97,7 +126,7 @@ private struct FindBookContent: View {
             .padding(.top, 4)
 
         case .offline:
-            NoteStrip(icon: "wifi.slash", text: "No internet.", buttonTitle: "Try again") {
+            NoteStrip(icon: "wifi.slash", text: "No internet. You can still add your own EPUB or PDF.", buttonTitle: "Try again") {
                 model.submit()
             }
             .padding(.top, 4)
@@ -115,6 +144,45 @@ private struct FindBookContent: View {
             .textStyle(.label)
             .foregroundStyle(Color.inkSoft)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The Add bar (DESIGN.md, Find a book): always there, under the results. At the
+/// largest text sizes it comes after them in the scrolling page.
+private struct AddOwnBookBar: View {
+    let isImporting: Bool
+    let action: @MainActor () async -> Void
+
+    var body: some View {
+        Button {
+            Task { await action() }
+        } label: {
+            Label("Add my own EPUB or PDF", systemImage: "plus")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.paper(.outlined))
+        .disabled(isImporting)
+        // With very large text the words wrap, and the results above get less room.
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Spacing.screenEdge)
+        .padding(.vertical, 12)
+        .background(Color.page)
+    }
+}
+
+/// A picked file that didn't go on the shelf.
+private struct ImportFailureStrip: View {
+    let failure: ImportError
+
+    var body: some View {
+        NoteStrip(icon: "exclamationmark.triangle.fill", text: Self.text(for: failure))
+    }
+
+    static func text(for failure: ImportError) -> String {
+        switch failure {
+        case .didntOpen: "This file didn't open."
+        case .protected: "This book is copy-protected, so it can't open here."
+        }
     }
 }
 

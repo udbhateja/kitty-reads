@@ -26,20 +26,35 @@ final class FindBookModel {
     var bookToRead: ReaderBook?
     /// Open while a Free reader with a full shelf wants another book.
     var paywall: PaywallModel?
+    /// True while the iPhone's file picker shows, for "Add my own EPUB or PDF".
+    var isPickingFile = false
+    /// True while a picked file is checked and copied. The Add bar can't be tapped.
+    private(set) var isImporting = false
+    /// The last picked file that didn't go on the shelf. A note strip says why.
+    private(set) var importFailure: ImportError?
 
     private let bookSearch: any BookSearch
+    private let importer: any BookImporter
     /// nil means no limit, as in previews.
     private let limit: ShelfLimit?
     private var searchTask: Task<Void, Never>?
     /// The book that opened the paywall. It downloads after buying.
     private var wantedBook: GutenbergBook?
+    /// "Add my own EPUB or PDF" opened the paywall. Files opens after buying.
+    private var wantsOwnBook = false
     /// Books whose "Download" is being checked against the limit, so two quick taps
     /// can't both take the last place.
     private var checking: Set<GutenbergBook.ID> = []
 
-    init(bookSearch: any BookSearch, downloads: BookDownloads, limit: ShelfLimit? = nil) {
+    init(
+        bookSearch: any BookSearch,
+        downloads: BookDownloads,
+        importer: any BookImporter = PhoneBookImporter(),
+        limit: ShelfLimit? = nil
+    ) {
         self.bookSearch = bookSearch
         self.downloads = downloads
+        self.importer = importer
         self.limit = limit
     }
 
@@ -51,6 +66,7 @@ final class FindBookModel {
     /// Starts a search for the words in the field. "Try again" uses this too.
     func submit() {
         guard hasWords, !isSearching else { return }
+        importFailure = nil
         let words = words
         phase = .searching
         searchTask = Task { await search(for: words) }
@@ -82,14 +98,56 @@ final class FindBookModel {
         }
     }
 
-    /// "Not now", or the button on Thank you. After buying, the wanted book downloads.
+    // MARK: Own books
+
+    /// "Add my own EPUB or PDF": opens Files. A Free reader with 3 books that count
+    /// gets the paywall instead (DESIGN.md, Find a book).
+    func addOwnBook() async {
+        guard !isImporting else { return }
+        importFailure = nil
+        if let limit {
+            let coming = Set(downloads.downloadingIDs.map(ClubScreenModel.readerID(of:)))
+            guard await limit.allowsAddingOwnBook(coming: coming) else {
+                wantsOwnBook = true
+                paywall = limit.paywallForOwnBook()
+                return
+            }
+        }
+        isPickingFile = true
+    }
+
+    /// Files gave back a file, or an error. The book goes on the shelf and opens in the reader.
+    func picked(_ result: Result<URL, any Error>) async {
+        guard case .success(let file) = result else {
+            importFailure = .didntOpen
+            return
+        }
+        isImporting = true
+        defer { isImporting = false }
+        do {
+            bookToRead = try await importer.importBook(from: file)
+        } catch let error as ImportError {
+            importFailure = error
+        } catch {
+            importFailure = .didntOpen
+        }
+    }
+
+    // MARK: Paywall
+
+    /// "Not now", or the button on Thank you. After buying, the wanted book downloads,
+    /// or Files opens for the reader's own book.
     func closePaywall() {
         let bought = paywall?.thanks != nil
         paywall = nil
         if bought, let book = wantedBook {
             downloads.start(book)
         }
+        if bought, wantsOwnBook {
+            isPickingFile = true
+        }
         wantedBook = nil
+        wantsOwnBook = false
     }
 
     /// The X in the field: empties it and stops a running search.

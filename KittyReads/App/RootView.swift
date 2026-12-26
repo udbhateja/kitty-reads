@@ -26,6 +26,7 @@ struct RootView: View {
         _findModel = State(initialValue: FindBookModel(
             bookSearch: GutenbergSearch(),
             downloads: BookDownloads(downloader: GutenbergDownloader()),
+            importer: PhoneBookImporter(),
             limit: limit
         ))
     }

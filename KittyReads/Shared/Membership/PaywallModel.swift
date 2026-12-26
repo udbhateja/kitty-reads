@@ -10,6 +10,8 @@ final class PaywallModel: Identifiable {
     enum Reason: Equatable {
         /// "Download" on a 4th book. Thank you goes back to it.
         case book(title: String)
+        /// "Add my own EPUB or PDF" with 3 books that count. Thank you goes back to Find a book.
+        case ownBook
         /// "Become a member" in Settings. Thank you goes back to Settings.
         case settings
     }
@@ -89,8 +91,10 @@ final class PaywallModel: Identifiable {
     /// "Or remove a book on Home to make room." Not with "Prices didn't load",
     /// because that strip has a button and there is no space for both.
     var showsRoomLine: Bool {
-        if case .book = reason { return note != .noPrices }
-        return false
+        switch reason {
+        case .book, .ownBook: note != .noPrices
+        case .settings: false
+        }
     }
 
     /// The card shows a price, or the loading shape, and "a year" or "paid once".
@@ -122,6 +126,7 @@ final class PaywallModel: Identifiable {
     var backTitle: String {
         switch reason {
         case .book(let title): "Back to \(title)"
+        case .ownBook: MembershipWords.backToFindABook
         case .settings: MembershipWords.backToSettings
         }
     }

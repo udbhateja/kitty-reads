@@ -65,7 +65,7 @@ struct HomeView: View {
             if let asking {
                 PaperMessage(
                     title: RemoveWords.title,
-                    text: RemoveWords.text(clubBook: model.clubs.hasClub(readingBook: asking.id)),
+                    text: RemoveWords.text(clubBook: model.clubs.hasClub(readingBook: asking.id), ownBook: asking.isOwnBook),
                     mainButton: RemoveWords.remove,
                     otherButton: RemoveWords.keep,
                     onMain: { remove(asking) },

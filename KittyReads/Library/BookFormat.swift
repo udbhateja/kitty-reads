@@ -1,0 +1,33 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// The kinds of book file the shelf holds. A book's file in the books folder ends in
+/// its format's extension, such as "gutenberg-2852.epub" or "own-3f9c0a1b2c3d4e5f.epub".
+nonisolated enum BookFormat: String, CaseIterable, Sendable {
+    case epub
+
+    /// The kinds "Add my own EPUB or PDF" takes from Files. EPUB only until 2.3.1 adds PDF.
+    static let importable: [BookFormat] = [.epub]
+
+    var fileExtension: String { rawValue }
+
+    var contentType: UTType {
+        switch self {
+        case .epub: .epub
+        }
+    }
+
+    /// nil for a file the shelf doesn't hold.
+    init?(file: URL) {
+        self.init(rawValue: file.pathExtension.lowercased())
+    }
+}
+
+/// A book the reader added from Files: an EPUB or PDF of their own.
+nonisolated enum OwnBook {
+    /// Every own book's ID starts with this. The rest comes from what is in the file,
+    /// not its name, so removing it and adding it again keeps the reader's place.
+    static let idPrefix = "own-"
+
+    static func isOwn(_ id: String) -> Bool { id.hasPrefix(idPrefix) }
+}
