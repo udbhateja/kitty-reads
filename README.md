@@ -74,7 +74,7 @@ The app never calls Sarvam directly. Our Supabase Edge Functions in [`supabase/f
 | [`translate-question`](supabase/functions/translate-question/index.ts) | Finds the question's language and prepares the book search | Sarvam 105B (`sarvam-105b-conversations`) |
 | [`ask`](supabase/functions/ask/index.ts) | Answers from the book, also in club chat, then checks for spoilers | Sarvam 105B and Prism (`sarvam-prism`) |
 | [`translate-line`](supabase/functions/translate-line/index.ts) | Puts a picked line into your language | Sarvam Translate (`mayura:v1`) |
-| [`hear-question`](supabase/functions/hear-question/index.ts) | Turns a spoken question into text | Saaras (`saaras:v4`) |
+| [`hear-question`](supabase/functions/hear-question/index.ts) | Turns a spoken question into clean text | Sarvam Dictate (`dictate-v1-2026-11-05`) |
 | [`speak-answer`](supabase/functions/speak-answer/index.ts) | Reads an answer aloud | Bulbul (`bulbul:v3`) |
 | [`make-quiz`](supabase/functions/make-quiz/index.ts) | Makes and checks the quiz | Sarvam 105B |
 | [`hear-meeting`](supabase/functions/hear-meeting/index.ts) | Turns a meeting recording into text, with the speakers kept apart | Saaras (`saaras:v4`) |

@@ -1,11 +1,15 @@
 // POST /functions/v1/hear-question
-// Turns a spoken question into text. Send the text on to translate-question.
+// Turns a spoken question into text with Sarvam Dictate. Send the text on to translate-question.
+// Dictate is Saaras v4 plus Sarvam 105B: the "clean" style takes out "umm", repeats and false
+// starts, and adds punctuation. It never translates: translate-question does that.
+// When Dictate finds no language, the app sends no spokenLanguage, and translate-question
+// finds the language from the text, as it does for typed questions.
 //
 // In:  { audio } - an M4A or WAV file in base64, up to 30 seconds
 // Out: { text, language } - text in English letters, for the chat. When nothing was heard,
 //      text is "". language is null when it isn't one the AI member speaks.
 
-import { isEnglishLetters, isLanguage } from "../_shared/languages.ts";
+import { isEnglishLetters, languageFromSarvam } from "../_shared/languages.ts";
 import { callSarvam } from "../_shared/sarvam.ts";
 import { HttpError, object, serveJson, takeAIUse } from "../_shared/server.ts";
 
@@ -19,19 +23,22 @@ serveJson(async (input, userId) => {
 
   const form = new FormData();
   form.append("file", audio);
-  form.append("model", "saaras:v4");
+  form.append("model", "dictate-v1-2026-11-05"); // pinned, so a new snapshot can't change replies
   form.append("mode", "translit"); // English letters
-  form.append("language_code", "unknown"); // finds the language by itself
+  form.append("language_code", "auto"); // finds the language by itself
+  form.append("style", JSON.stringify({ preset: "clean" }));
 
-  const reply = await callSarvam("hear_question", "/speech-to-text", form).catch((error) => {
+  const reply = await callSarvam("hear_question", "/v2/dictate", form).catch((error) => {
     // Sarvam couldn't read the file, or it is longer than 30 seconds.
     if (error instanceof HttpError && error.code === "ai_refused") throw new HttpError(400, "bad_audio");
     throw error;
   });
 
-  const text = typeof reply.transcript === "string" ? reply.transcript.trim() : "";
+  // When the clean-up step fails, Dictate still answers: `text` is then the raw transcript.
+  if (reply.degraded) console.warn(JSON.stringify({ name: "hear_question", degraded: reply.degraded }));
+  const text = typeof reply.text === "string" ? reply.text.trim() : "";
   if (!isEnglishLetters(text)) throw new HttpError(502, "bad_reply");
-  return { text, language: text && isLanguage(reply.language_code) ? reply.language_code : null };
+  return { text, language: text ? languageFromSarvam(reply.language_code) : null };
 }, Math.ceil(MAX_AUDIO_BYTES * 4 / 3) + 100);
 
 /** Checks the file before it costs anything. */

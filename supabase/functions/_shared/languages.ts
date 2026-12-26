@@ -20,6 +20,15 @@ export function isLanguage(value: unknown): value is Language {
   return typeof value === "string" && Object.hasOwn(LANGUAGES, value);
 }
 
+/**
+ * Our code for a language code from Sarvam, or null when the AI member doesn't speak it.
+ * Dictate calls Odia "or-IN"; our other calls use "od-IN".
+ */
+export function languageFromSarvam(code: unknown): Language | null {
+  const ours = code === "or-IN" ? "od-IN" : code;
+  return isLanguage(ours) ? ours : null;
+}
+
 /** True when every letter is an English (Latin) one. Numbers and signs are fine. */
 export function isEnglishLetters(text: string): boolean {
   return !/(?!\p{Script=Latin})\p{L}/u.test(text);
