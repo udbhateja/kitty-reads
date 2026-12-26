@@ -32,21 +32,48 @@ final class ClubScreenModel {
     /// "That didn't send." with "Try again", under the last message.
     private(set) var sendFailed = false
 
-    /// "Ask AI" stays turned off: the server can't post an AI member's answer
-    /// in a club yet (messages from an AI member can't be inserted by the app,
-    /// and no server function writes them).
-    let canAskAI = false
+    // MARK: Ask AI (ticket 6.5)
+
+    /// The AI members, Margo first. With one, "Ask AI" asks her at once; with more, the Ask sheet opens.
+    let members: [AIMember]
+    /// The Ask sheet: one "Ask Margo" button for each AI member.
+    var showsAskSheet = false
+    /// The member answering right now. The chat shows their band and "Looking in…".
+    private(set) var answering: AIMember?
+    /// Why the last Ask AI got no answer, as a note strip under the last message.
+    private(set) var askFailure: ChatFailure?
+    /// Reads AI members' answers aloud, one at a time.
+    let listen: ListenModel
 
     private let places: any ReadingPlaces
     private let network: any NetworkStatus
+    private let answers: any AnswerService
+    private let loadIndex: @Sendable (URL) async throws -> BookIndex
+    private let dailyLimit: DailyLimit
+    /// The book, split into passages, once it was read for a question.
+    private var index: BookIndex?
+    /// The last question that got no answer, for "Try again". It is already in the chat.
+    private var unanswered: (text: String, member: AIMember)?
 
     init(room: ClubRoom, downloads: BookDownloads, places: any ReadingPlaces, network: any NetworkStatus,
-         recaps: RecapsModel? = nil) {
+         recaps: RecapsModel? = nil,
+         members: [AIMember] = AIMember.members(count: AIMember.defaultCount),
+         answers: (any AnswerService)? = nil,
+         loadIndex: @escaping @Sendable (URL) async throws -> BookIndex = { try await BookIndex.load($0) },
+         dailyLimit: DailyLimit = DailyLimit(),
+         voice: (any VoiceService)? = nil,
+         player: (any VoicePlayer)? = nil,
+         voiceCache: VoiceCache = VoiceCache()) {
         self.room = room
         self.recaps = recaps ?? AppRecaps.model(room: room, network: network)
         self.downloads = downloads
         self.places = places
         self.network = network
+        self.members = members.isEmpty ? [.margo] : members
+        self.answers = answers ?? AppAnswerService.make()
+        self.loadIndex = loadIndex
+        self.dailyLimit = dailyLimit
+        listen = ListenModel(voice: voice ?? AppVoice.makeService(), player: player ?? PhoneVoicePlayer(), cache: voiceCache)
     }
 
     // MARK: What the screen shows
@@ -75,6 +102,47 @@ final class ClubScreenModel {
     /// "Send" works without the book, but needs words and the internet.
     var canSend: Bool {
         !trimmedDraft.isEmpty && !isOffline && !room.isSending
+    }
+
+    /// "Ask AI" needs words, the internet, the club's book on the phone, and questions left today.
+    /// One question at a time.
+    var canAskAI: Bool {
+        canSend && readerBook != nil && answering == nil && !isAtDailyLimit
+    }
+
+    /// The server said today's AI questions are used up. "Send" still works.
+    var isAtDailyLimit: Bool { askFailure == .dailyLimit || dailyLimit.isReached }
+
+    /// "Looking in Chapter 1", "Looking in Chapters 1 and 2", "Looking in Chapters 1 to 12".
+    var lookingText: String {
+        switch room.myChapter {
+        case ...1: "Looking in Chapter 1"
+        case 2: "Looking in Chapters 1 and 2"
+        default: "Looking in Chapters 1 to \(room.myChapter)"
+        }
+    }
+
+    /// "Friends see the question and the answer when they reach Chapter 9." while a friend is behind me.
+    var askSheetText: String {
+        room.showsSendTo
+            ? "Friends see the question and the answer when they reach Chapter \(room.myChapter)."
+            : "Your club will see the question and the answer."
+    }
+
+    /// "Answering you", or "Answering Asha", next to an AI member's name band.
+    func answeringText(of message: ClubMessage) -> String? {
+        guard let asker = message.askedBy else { return nil }
+        if asker == room.myUserID { return "Answering you" }
+        return "Answering \(room.members.first { $0.userID == asker }?.name ?? "Reader")"
+    }
+
+    /// The Listen button of an AI member's answer.
+    func listenState(of message: ClubMessage) -> ListenState {
+        listen.state(of: Self.voiceID(of: message))
+    }
+
+    func voiceProblem(of message: ClubMessage) -> VoiceProblem? {
+        listen.problems[Self.voiceID(of: message)]
     }
 
     /// "Get the book to ask AI.", while something is typed and the book isn't here.
@@ -121,6 +189,44 @@ final class ClubScreenModel {
         }
     }
 
+    /// "Ask AI": asks the only member at once, or opens the Ask sheet.
+    func askAI() async {
+        guard canAskAI else { return }
+        if members.count == 1 {
+            await ask(members[0])
+        } else {
+            showsAskSheet = true
+        }
+    }
+
+    /// "Ask Margo" in the Ask sheet. The question goes to the club like any message,
+    /// then the member's answer comes into the chat. The words stay in the field if sending fails.
+    func ask(_ member: AIMember) async {
+        showsAskSheet = false
+        guard canAskAI else { return }
+        let text = draft
+        guard await room.send(text) else {
+            sendFailed = true
+            return
+        }
+        if draft == text { draft = "" }
+        await answer(text.trimmingCharacters(in: .whitespacesAndNewlines), by: member)
+    }
+
+    /// "Try again" after an answer didn't come. The question is already in the chat, so only the answer is asked again.
+    func retryAsk() async {
+        guard let unanswered, answering == nil, !isOffline else { return }
+        await answer(unanswered.text, by: unanswered.member)
+    }
+
+    /// Listen or Stop on an AI member's answer.
+    func listen(to message: ClubMessage) {
+        guard let member = message.aiMember.flatMap(AIMember.init(rawValue:)),
+              let text = message.voiceText, let language = message.voiceLanguage
+        else { return }
+        listen.tap(Self.voiceID(of: message), text: text, language: language, voice: member.voice)
+    }
+
     /// "Get the book", and "Try again" after a failed download.
     func getBook() {
         guard let book, canGetBook else { return }
@@ -136,6 +242,45 @@ final class ClubScreenModel {
     }
 
     // MARK: Helpers
+
+    /// Asks the server, which posts the answer in the club chat with my chapter,
+    /// so friends who haven't reached it can't read it.
+    private func answer(_ text: String, by member: AIMember) async {
+        guard let file = readerBook?.file else { return }
+        answering = member
+        askFailure = nil
+        unanswered = (text, member)
+        defer { answering = nil }
+        do {
+            let book: BookIndex
+            if let index {
+                book = index
+            } else {
+                book = try await loadIndex(file)
+                index = book
+            }
+            let question = ReaderQuestion(
+                text: text,
+                reachedChapter: room.myChapter,
+                club: ClubAskTarget(clubId: club.id, aiMember: member.rawValue)
+            )
+            _ = try await answers.answer(question, in: book)
+            unanswered = nil
+            // Live chat brings the answer too. This catches it if live chat is away.
+            await room.reloadMessages()
+        } catch is CancellationError {
+            askFailure = nil
+        } catch {
+            let failure = ChatFailure(AppError.from(error))
+            if failure == .dailyLimit { dailyLimit.reached() }
+            askFailure = failure
+        }
+    }
+
+    /// The Listen model keys answers by UUID; a club message has a number.
+    static func voiceID(of message: ClubMessage) -> UUID {
+        UUID(uuidString: String(format: "00000000-0000-0000-0000-%012llx", message.id)) ?? UUID()
+    }
 
     /// The reader's ID for a free book, such as "gutenberg-2852".
     static func readerID(of gutenbergID: Int) -> String {

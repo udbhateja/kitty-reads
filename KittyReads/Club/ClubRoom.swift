@@ -62,7 +62,9 @@ final class ClubRoom {
     /// Messages to show. The server already hides later chapters; this also
     /// covers saved messages if my chapter went back.
     var visibleMessages: [ClubMessage] {
-        messages.filter { $0.senderID == myUserID || $0.forEveryone || $0.chapter <= myChapter }
+        messages.filter {
+            $0.senderID == myUserID || $0.askedBy == myUserID || $0.forEveryone || $0.chapter <= myChapter
+        }
     }
 
     /// The chat in order: messages I can read, and a placeholder line for each
@@ -254,7 +256,8 @@ final class ClubRoom {
 
     /// Loads both lists. After I move on, hidden ones I can now read come back
     /// as real messages, and their placeholders go away.
-    private func reloadMessages() async {
+    /// The club screen calls it after an AI member answered, in case live chat missed the answer.
+    func reloadMessages() async {
         do {
             async let readable = service.messages(in: club.id)
             async let hidden = service.hiddenMessages(in: club.id)

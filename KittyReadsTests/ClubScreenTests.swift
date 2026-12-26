@@ -183,14 +183,23 @@ struct ClubScreenTests {
         club: Club = club(),
         onPhone: Set<Int> = [],
         place: FurthestPlace? = nil,
-        network: FakeNetworkStatus = FakeNetworkStatus()
+        network: FakeNetworkStatus = FakeNetworkStatus(),
+        members: [AIMember] = AIMember.allCases,
+        answers: any AnswerService = FakeAnswerService()
     ) -> ClubScreenModel {
-        ClubScreenModel(
+        let model = ClubScreenModel(
             room: ClubRoom(club: club, myUserID: me, service: service, cache: cache()),
             downloads: BookDownloads(downloader: FakeBookDownloader(onPhone: onPhone)),
             places: OnePlace(place: place),
-            network: network
+            network: network,
+            members: members,
+            answers: answers,
+            loadIndex: { _ in FakeAnswerService.sampleBook },
+            dailyLimit: DailyLimit(defaults: UserDefaults(suiteName: "club-ask-\(UUID().uuidString)")!),
+            voice: FakeVoiceService()
         )
+        if let book = model.book { model.downloads.check([book]) }
+        return model
     }
 
     /// Opens the screen, waits until the fake has delivered everything
@@ -228,11 +237,163 @@ struct ClubScreenTests {
         #expect(model.draft == "Kya chapter tha!") // The field keeps it.
     }
 
-    @Test func askAIStaysOffBecauseTheServerCantAnswerInAClubYet() {
-        let model = screen(FakeClubService(myUserID: me), onPhone: [2852])
+    // MARK: Ask AI (ticket 6.5)
+
+    @Test func askAINeedsWordsTheBookAndTheInternet() {
+        let network = FakeNetworkStatus()
+        let withBook = screen(FakeClubService(myUserID: me), onPhone: [2852], network: network)
+        #expect(!withBook.canAskAI)
+        withBook.draft = "Who is Barrymore?"
+        #expect(withBook.canAskAI)
+        network.isOnline = false
+        #expect(!withBook.canAskAI)
+
+        let noBook = screen(FakeClubService(myUserID: me))
+        noBook.draft = "Who is Barrymore?"
+        #expect(!noBook.canAskAI)
+        #expect(noBook.canSend) // "Send" still works.
+        #expect(noBook.showsGetBookHint)
+    }
+
+    @Test func withOneMemberAskAIPostsTheQuestionAndAsksHerForThisClubAtMyChapter() async throws {
+        let service = FakeClubService(myUserID: me, members: [member(me, chapter: 3)], echoesSends: true)
+        let answers = AskLog()
+        let model = screen(service, onPhone: [2852], members: [.margo], answers: answers)
+        try await openAndClose(model, service) { model.room.myChapter == 3 }
         model.draft = "Who is Barrymore?"
 
+        await model.askAI()
+
+        #expect(!model.showsAskSheet)
+        #expect(model.draft.isEmpty)
+        #expect(model.room.messages.map(\.body) == ["Who is Barrymore?"])
+        let asked = try #require(await answers.questions.first)
+        #expect(asked.text == "Who is Barrymore?")
+        #expect(asked.reachedChapter == 3)
+        #expect(asked.club == ClubAskTarget(clubId: model.club.id, aiMember: 1))
+        #expect(model.answering == nil)
+        #expect(model.askFailure == nil)
+    }
+
+    @Test func withThreeMembersTheAskSheetOpensAndKeepsTheWordsUntilOneIsPicked() async throws {
+        let service = FakeClubService(myUserID: me, echoesSends: true)
+        let answers = AskLog()
+        let model = screen(service, onPhone: [2852], answers: answers)
+        model.draft = "Who is Barrymore?"
+
+        await model.askAI()
+
+        #expect(model.showsAskSheet)
+        #expect(model.draft == "Who is Barrymore?")
+        #expect(model.room.messages.isEmpty)
+        #expect(model.askSheetText == "Your club will see the question and the answer.")
+
+        await model.ask(.paige)
+
+        #expect(!model.showsAskSheet)
+        #expect(model.draft.isEmpty)
+        #expect(await answers.questions.map(\.club?.aiMember) == [3])
+    }
+
+    @Test func theAskSheetSaysWhenFriendsSeeItWhileOneIsBehind() async throws {
+        let service = FakeClubService(myUserID: me, members: [member(me, chapter: 9), member(friend, chapter: 2)])
+        let model = screen(service, onPhone: [2852])
+        try await openAndClose(model, service) { model.room.myChapter == 9 }
+
+        #expect(model.askSheetText == "Friends see the question and the answer when they reach Chapter 9.")
+    }
+
+    @Test func aQuestionThatDidntSendAsksNothing() async {
+        let answers = AskLog()
+        let model = screen(FakeClubService(myUserID: me), onPhone: [2852], members: [.margo], answers: answers)
+        model.draft = "Who is Barrymore?"
+
+        await model.askAI()
+
+        #expect(model.sendFailed)
+        #expect(model.draft == "Who is Barrymore?")
+        #expect(await answers.questions.isEmpty)
+    }
+
+    @Test func theDailyLimitTurnsOffAskAIButNotSend() async {
+        let service = FakeClubService(myUserID: me, echoesSends: true)
+        let model = screen(service, onPhone: [2852], members: [.margo], answers: AskLog(results: [.failure(.server(status: 429))]))
+        model.draft = "Who is Barrymore?"
+
+        await model.askAI()
+
+        #expect(model.askFailure == .dailyLimit)
+        #expect(model.isAtDailyLimit)
+        model.draft = "Anyone there?"
         #expect(!model.canAskAI)
+        #expect(model.canSend)
+    }
+
+    @Test func tryAgainAsksOnlyForTheAnswer() async {
+        let service = FakeClubService(myUserID: me, echoesSends: true)
+        let answers = AskLog(results: [.failure(.server(status: 500))])
+        let model = screen(service, onPhone: [2852], members: [.quill], answers: answers)
+        model.draft = "Who is Barrymore?"
+
+        await model.askAI()
+        #expect(model.askFailure == .didntWork)
+
+        await model.retryAsk()
+
+        #expect(model.askFailure == nil)
+        #expect(model.room.messages.count == 1) // The question was sent once.
+        #expect(await answers.questions.map(\.text) == ["Who is Barrymore?", "Who is Barrymore?"])
+        #expect(await answers.questions.map(\.club?.aiMember) == [2, 2])
+    }
+
+    @Test func anAnswerToMyQuestionShowsEvenFromALaterChapterAndSaysWhoItAnswers() async throws {
+        let answer = ClubMessage(id: 5, clubID: UUID(), senderID: nil, aiMember: 1, body: "Barrymore is the butler.",
+                                 chapter: 6, forEveryone: false, createdAt: .now, askedBy: me,
+                                 quoteText: "Barrymore the butler.", quoteChapter: 6, voiceText: "Barrymore is the butler.",
+                                 voiceLanguage: .english)
+        let theirs = ClubMessage(id: 6, clubID: UUID(), senderID: nil, aiMember: 2, body: "Hugo.",
+                                 chapter: 1, forEveryone: false, createdAt: .now, askedBy: friend)
+        let service = FakeClubService(myUserID: me, members: [member(me, chapter: 2), member(friend, chapter: 2)],
+                                      messages: [answer, theirs])
+        let model = screen(service, onPhone: [2852])
+        try await openAndClose(model, service) { model.room.messages.count == 2 }
+
+        #expect(model.room.visibleMessages.map(\.id) == [5, 6])
+        #expect(model.answeringText(of: answer) == "Answering you")
+        #expect(model.answeringText(of: theirs) == "Answering Asha")
+        #expect(answer.quote == AskReply.Quote(chapter: 6, text: "Barrymore the butler."))
+        #expect(theirs.quote == nil)
+        #expect(ClubScreenModel.voiceID(of: answer) != ClubScreenModel.voiceID(of: theirs))
+    }
+
+    @Test func lookingTextNamesTheChaptersRead() async throws {
+        let service = FakeClubService(myUserID: me, members: [member(me, chapter: 12)])
+        let model = screen(service)
+        #expect(model.lookingText == "Looking in Chapter 1")
+        try await openAndClose(model, service) { model.room.myChapter == 12 }
+        #expect(model.lookingText == "Looking in Chapters 1 to 12")
+    }
+
+    @Test func aMessageFromTheServerReadsTheAIFieldsAndAnOldSavedOneStillReads() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let row = """
+        {"id":7,"club_id":"4dcff5be-10d7-46a7-aea4-f9947e719079","sender_id":null,"ai_member":3,"body":"Hugo.",
+         "chapter":2,"for_everyone":false,"created_at":"2026-12-26T10:00:00Z","asked_by":"\(me.uuidString.lowercased())",
+         "quote_text":"Hugo held the Manor.","quote_chapter":1,"voice_text":"ह्यूगो।","voice_language":"hi-IN"}
+        """
+        let message = try decoder.decode(ClubMessage.self, from: Data(row.utf8))
+        #expect(message.askedBy == me)
+        #expect(message.voiceLanguage == .hindi)
+        #expect(message.quote?.chapter == 1)
+
+        let old = """
+        {"id":8,"club_id":"4dcff5be-10d7-46a7-aea4-f9947e719079","sender_id":"\(me.uuidString)","ai_member":null,
+         "body":"Hi","chapter":1,"for_everyone":true,"created_at":"2026-12-26T10:00:00Z"}
+        """
+        let plain = try decoder.decode(ClubMessage.self, from: Data(old.utf8))
+        #expect(plain.askedBy == nil)
+        #expect(plain.voiceText == nil)
     }
 
     @Test func aSentMessageEmptiesTheFieldAndGoesBackToMyChapter() async {
@@ -429,5 +590,35 @@ struct ClubPiecesTests {
 
     @Test func theInviteHasTheCode() {
         #expect(ClubInvite.message(for: club(code: "KT7Q4M")).contains("KT7Q4M"))
+    }
+}
+
+
+/// Answers like the server, and keeps every question it was asked.
+private actor AskLogState {
+    var questions: [ReaderQuestion] = []
+    var results: [Result<MemberAnswer, AppError>]
+
+    init(results: [Result<MemberAnswer, AppError>]) { self.results = results }
+
+    func next(_ question: ReaderQuestion) -> Result<MemberAnswer, AppError> {
+        questions.append(question)
+        return results.isEmpty ? .success(FakeAnswerService.sampleAnswer) : results.removeFirst()
+    }
+}
+
+private struct AskLog: AnswerService {
+    private let state: AskLogState
+
+    init(results: [Result<MemberAnswer, AppError>] = []) {
+        state = AskLogState(results: results)
+    }
+
+    var questions: [ReaderQuestion] {
+        get async { await state.questions }
+    }
+
+    func answer(_ question: ReaderQuestion, in book: BookIndex) async throws -> MemberAnswer {
+        try await state.next(question).get()
     }
 }

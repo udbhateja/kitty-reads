@@ -56,6 +56,8 @@ nonisolated struct ReaderQuestion: Equatable, Sendable {
     /// A question about the whole story so far, like the chat's first suggestions.
     /// Then passages are spread over the reached chapters instead of searched for.
     var wantsOverview = false
+    /// Ask AI in a club chat: the server also posts the answer there, as this AI member's message.
+    var club: ClubAskTarget?
 }
 
 /// The AI member's answer, checked and ready to show. The chat saves it on the phone.
@@ -147,7 +149,8 @@ nonisolated struct ServerAnswerService: AnswerService {
                 question: text,
                 selectedLine: selectedLine,
                 passages: passages,
-                history: history
+                history: history,
+                club: question.club
             ),
             as: AskReply.self
         )
@@ -205,4 +208,6 @@ private nonisolated struct AskRequest: Encodable, Sendable {
     let selectedLine: BookPassage?
     let passages: [BookPassage]
     let history: [ChatTurn]
+    /// Only for Ask AI in a club. Left out of the JSON otherwise.
+    let club: ClubAskTarget?
 }

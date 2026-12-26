@@ -51,6 +51,18 @@ nonisolated struct ClubMessage: Codable, Sendable, Hashable, Identifiable {
     let forEveryone: Bool
     let createdAt: Date
 
+    // Only an AI member's answer has these (ticket 6.5). Only our server writes them.
+
+    /// The friend whose Ask AI question this answers.
+    var askedBy: UUID? = nil
+    /// The book's own line behind the answer, and its chapter. Empty for "no spoiler" and "not found".
+    var quoteText: String? = nil
+    var quoteChapter: Int? = nil
+    /// The answer in its language's own letters, only for Listen. Never shown.
+    var voiceText: String? = nil
+    /// The answer's language, which the voice needs.
+    var voiceLanguage: AILanguage? = nil
+
     enum CodingKeys: String, CodingKey {
         case id, body, chapter
         case clubID = "club_id"
@@ -58,7 +70,25 @@ nonisolated struct ClubMessage: Codable, Sendable, Hashable, Identifiable {
         case aiMember = "ai_member"
         case forEveryone = "for_everyone"
         case createdAt = "created_at"
+        case askedBy = "asked_by"
+        case quoteText = "quote_text"
+        case quoteChapter = "quote_chapter"
+        case voiceText = "voice_text"
+        case voiceLanguage = "voice_language"
     }
+
+    /// The quoted line, when it is a whole one.
+    var quote: AskReply.Quote? {
+        guard let quoteText, let quoteChapter, !quoteText.isBlank else { return nil }
+        return AskReply.Quote(chapter: quoteChapter, text: quoteText)
+    }
+}
+
+/// Which club and which AI member an Ask AI question is for. The server posts the answer there.
+/// Field names match `supabase/functions/ask/club.ts`.
+nonisolated struct ClubAskTarget: Encodable, Equatable, Sendable {
+    let clubId: UUID
+    let aiMember: Int
 }
 
 /// A message from a chapter I haven't reached: who wrote it and its chapter,

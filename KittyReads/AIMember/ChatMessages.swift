@@ -152,7 +152,7 @@ private struct AnswerView: View {
 
 /// Listen, Loading… or Stop (DESIGN.md, AI chat, "Listen button").
 /// It keeps the size it has with "Listen", so the strip next to it doesn't move.
-private struct ListenButton: View {
+struct ListenButton: View {
     let state: ListenState
     let action: () -> Void
 
@@ -215,7 +215,7 @@ private struct ListenStyle: ButtonStyle {
 }
 
 /// A strip from the left under an answer: a bold first line, then the book's words.
-private struct AnswerStrip: View {
+struct AnswerStrip: View {
     let title: String
     let text: String?
     let fill: Color

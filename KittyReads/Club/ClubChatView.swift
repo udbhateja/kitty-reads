@@ -32,6 +32,14 @@ struct ClubChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             ClubTypingBar(model: model)
         }
+        // The Ask sheet covers the typing bar, like the skip message. The typed words stay until a member is picked.
+        .overlay {
+            if model.showsAskSheet {
+                AskSheet(model: model)
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .motion(Motion.removeMessage, value: model.showsAskSheet)
     }
 
     private var messages: some View {
@@ -51,11 +59,19 @@ struct ClubChatView: View {
                         ChatItemView(item: item, model: model)
                     }
 
+                    if let member = model.answering {
+                        AnsweringView(member: member, lookingText: model.lookingText)
+                    }
+
                     if model.isOffline {
                         NoteStrip(icon: "wifi.slash", text: "No internet. New messages will show when it is back.")
                     } else if model.sendFailed {
                         NoteStrip(icon: "exclamationmark.triangle.fill", text: "That didn’t send.",
                                   buttonTitle: "Try again") { await model.send() }
+                    } else if let failure = model.askFailure {
+                        AskFailureStrip(failure: failure) { await model.retryAsk() }
+                    } else if model.isAtDailyLimit {
+                        NoteStrip(icon: "cup.and.saucer.fill", text: ChatWords.dailyLimit)
                     }
 
                     Color.clear.frame(height: 1).id(Self.end)
@@ -87,7 +103,14 @@ struct ClubChatView: View {
                     proxy.scrollTo(Self.end, anchor: .bottom)
                 }
             }
-            .onChange(of: model.isOffline || model.sendFailed) {
+            .onChange(of: model.answering) {
+                // "Looking in…" shows under the question I just sent.
+                guard model.answering != nil else { return }
+                withMotion(Motion.scrollToAnswer, reduceMotion: reduceMotion) {
+                    proxy.scrollTo(Self.end, anchor: .bottom)
+                }
+            }
+            .onChange(of: model.isOffline || model.sendFailed || model.askFailure != nil) {
                 guard followsEnd else { return }
                 proxy.scrollTo(Self.end, anchor: .bottom)
             }
@@ -117,7 +140,7 @@ private struct ChatItemView: View {
             if model.isMine(message) {
                 MyClubMessage(text: message.body)
             } else if let member = message.aiMember.flatMap(AIMember.init(rawValue:)) {
-                AIMemberMessage(member: member, text: message.body)
+                AIMemberMessage(member: member, message: message, model: model)
             } else {
                 FriendMessage(
                     name: model.room.senderName(of: message) ?? "Reader",
@@ -207,12 +230,14 @@ private struct MyClubMessage: View {
 /// the name and "AI member". Friends never get one.
 private struct AINameBand: View {
     let member: AIMember
+    /// While the member answers, the picture moves.
+    var isThinking = false
 
     @ScaledMetric(relativeTo: .callout) private var pictureSize: CGFloat = 30
 
     var body: some View {
         HStack(spacing: 8) {
-            MemberPicture(member: member, size: pictureSize, edge: 1)
+            MemberPicture(member: member, size: pictureSize, edge: 1, isThinking: isThinking)
             Text(member.name)
                 .textStyle(.label)
             Text("AI member")
@@ -227,24 +252,177 @@ private struct AINameBand: View {
     }
 }
 
-/// An AI member's answer: the name band, then the answer in plain `ink`.
-/// The server can't post these yet; they show if it ever sends one.
+/// An AI member's answer (ticket 6.5): the name band with "Answering Asha" next to it,
+/// then the answer in plain `ink`, the `bookYellow` quote strip and Listen, as in the AI chat.
+/// No suggested questions here.
 private struct AIMemberMessage: View {
     let member: AIMember
-    let text: String
+    let message: ClubMessage
+    let model: ClubScreenModel
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.insideAnswer) {
-            AINameBand(member: member)
+            VStack(alignment: .leading, spacing: Spacing.insideAnswer) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { AINameBand(member: member); answeringLabel }
+                    VStack(alignment: .leading, spacing: 6) { AINameBand(member: member); answeringLabel }
+                }
+                Text(message.body)
+                    .textStyle(.answer)
+                    .foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, Spacing.screenEdge)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(accessibilityText)
+
+            stripAndListen
+
+            switch model.voiceProblem(of: message) {
+            case .notWorking:
+                NoteStrip(icon: "exclamationmark.triangle.fill", text: ChatWords.voiceFailed)
+            case .usedUp:
+                NoteStrip(icon: "cup.and.saucer.fill", text: ChatWords.voiceUsedUp)
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    @ViewBuilder private var answeringLabel: some View {
+        if let text = model.answeringText(of: message) {
             Text(text)
-                .textStyle(.answer)
-                .foregroundStyle(Color.ink)
+                .textStyle(.hint)
+                .foregroundStyle(Color.inkSoft)
+                .lineLimit(1)
+                .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? Spacing.screenEdge : 0)
+        }
+    }
+
+    @ViewBuilder private var stripAndListen: some View {
+        let quote = message.quote
+        if quote != nil || canListen {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .trailing, spacing: Spacing.insideAnswer))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+            layout {
+                if let quote {
+                    AnswerStrip(title: "Chapter \(quote.chapter)", text: quoted(quote.text), fill: .bookYellow,
+                                ink: .onYellow, trailing: canListen && !dynamicTypeSize.isAccessibilitySize ? 0 : Spacing.screenEdge)
+                        .accessibilityLabel("From Chapter \(quote.chapter): \(quote.text)")
+                } else {
+                    Spacer(minLength: 0)
+                }
+                if canListen {
+                    ListenButton(state: model.listenState(of: message)) { model.listen(to: message) }
+                        .padding(.trailing, Spacing.screenEdge)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private var canListen: Bool {
+        !(message.voiceText ?? "").isBlank && message.voiceLanguage != nil
+    }
+
+    private var accessibilityText: String {
+        let answering = model.answeringText(of: message).map { " \($0)." } ?? ""
+        return "\(member.name), AI member.\(answering) \(message.body)"
+    }
+}
+
+/// While an AI member answers: the name band with the picture moving, and "Looking in Chapters 1 and 2".
+private struct AnsweringView: View {
+    let member: AIMember
+    let lookingText: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.insideAnswer) {
+            AINameBand(member: member, isThinking: true)
+            Text(lookingText)
+                .textStyle(.hint)
+                .foregroundStyle(Color.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
                 .padding(.horizontal, Spacing.screenEdge)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(member.name), AI member. \(text)")
+        .accessibilityLabel("\(member.name) is answering. \(lookingText)")
+    }
+}
+
+/// Why the last Ask AI got no answer. The question is already in the chat, so "Try again" asks only for the answer.
+private struct AskFailureStrip: View {
+    let failure: ChatFailure
+    let onRetry: @MainActor @Sendable () async -> Void
+
+    var body: some View {
+        switch failure {
+        case .dailyLimit:
+            NoteStrip(icon: "cup.and.saucer.fill", text: ChatWords.dailyLimit)
+        case .noInternet:
+            NoteStrip(icon: "wifi.slash", text: "No internet. New messages will show when it is back.")
+        case .notSignedIn:
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: AppError.notSignedIn.errorDescription ?? "")
+        case .badReply:
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: ChatWords.badReply, buttonTitle: "Try again", action: onRetry)
+        case .nothingReadYet:
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: ChatWords.nothingReadYet, buttonTitle: "Try again", action: onRetry)
+        case .didntWork:
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: ChatWords.didntWork, buttonTitle: "Try again", action: onRetry)
+        }
+    }
+}
+
+/// "Ask an AI member": one button for each member, then Cancel. A tap outside means cancel.
+private struct AskSheet: View {
+    let model: ClubScreenModel
+
+    @ScaledMetric(relativeTo: .body) private var pictureSize: CGFloat = 36
+
+    var body: some View {
+        PaperPiece(onOutside: { model.showsAskSheet = false }) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Ask an AI member")
+                    .textStyle(.screenTitle)
+                    .foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 8)
+
+                Text(model.askSheetText)
+                    .textStyle(.suggestion)
+                    .foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 18)
+
+                VStack(spacing: 10) {
+                    ForEach(model.members) { member in
+                        Button {
+                            Task { await model.ask(member) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                MemberPicture(member: member, size: pictureSize, edge: 1)
+                                Text("Ask \(member.name)")
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                        }
+                        .buttonStyle(.paper(.normal))
+                        .frame(minHeight: 56)
+                    }
+                }
+
+                Button {
+                    model.showsAskSheet = false
+                } label: {
+                    Text("Cancel").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.paper(.outlined))
+                .padding(.top, 10)
+            }
+        }
     }
 }
 
@@ -488,7 +666,10 @@ private struct ClubTypingBar: View {
 
     private var buttons: some View {
         HStack(spacing: 0) {
-            Button("Ask AI") {}
+            Button("Ask AI") {
+                isTyping = false
+                Task { await model.askAI() }
+            }
                 .buttonStyle(ClubBarButtonStyle(kind: .normal))
                 .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil)
                 .disabled(!model.canAskAI)
