@@ -30,6 +30,8 @@ struct EPUBReader: UIViewControllerRepresentable {
     let jump: ChapterJump?
     let scroll: ReaderScroll
     let selection: LineSelection
+    /// `BookChapters.firstChapterHref`: where a new text size goes when it loses the place.
+    var firstChapterHref: String? = nil
     let onMove: (ReadingPlace) -> Void
     /// The last file on screen, and how far into it the bottom of the screen is, from 0 to 1.
     var onBottom: (_ href: String, _ bottom: Double) -> Void = { _, _ in }
@@ -130,9 +132,16 @@ struct EPUBReader: UIViewControllerRepresentable {
         // Light or dark mode, the iPhone's text size, or "Aa" changed.
         let look = BookLook(colorScheme: colorScheme, dynamicTypeSize: dynamicTypeSize, textSize: textSize)
         guard look != coordinator.look else { return }
+        let reflows = coordinator.look.map { $0.fontSize != look.fontSize } ?? false
         coordinator.look = look
         coordinator.watchNewPages()
-        navigator.submitPreferences(look.preferences)
+        guard reflows else {
+            navigator.submitPreferences(look.preferences)
+            return
+        }
+        // A new size reflows the text: stay on the same passage (ticket 3.8).
+        coordinator.firstChapterHref = firstChapterHref
+        coordinator.keepPlace { navigator.submitPreferences(look.preferences) }
     }
 
     /// A link to `href`, "#fragment" and all, as Readium makes one for a tapped link.
@@ -153,6 +162,9 @@ struct EPUBReader: UIViewControllerRepresentable {
         var insets = ReaderInsets(chapterStart: 0, other: ReaderInsets.gapUnderHeader)
         var lastJump: Int?
         var lastClear = 0
+        var firstChapterHref: String?
+        /// Keeps the passage through a new text size. Meanwhile the page's reports are left out.
+        let textSizePlace = TextSizePlace()
         weak var navigator: EPUBNavigatorViewController?
         /// Follows the finger, so the Ask bar waits until it lifts.
         private(set) lazy var fingers = FingerWatcher { [weak self] isDown in
@@ -302,6 +314,19 @@ struct EPUBReader: UIViewControllerRepresentable {
             view.layer.add(nudge, forKey: "nudge")
         }
 
+        // MARK: Text size
+
+        /// Sends a new text size with `apply`, and stays on the same passage (ticket 3.8).
+        /// Once there, that place is saved as the new size gives it, so the book opens there.
+        func keepPlace(whileApplying apply: @escaping () -> Void) {
+            guard let navigator else { return apply() }
+            Task { @MainActor in
+                await textSizePlace.change(on: navigator, firstChapterHref: firstChapterHref, apply: apply)
+                guard !textSizePlace.isKeeping, let here = navigator.currentLocation else { return }
+                show(here)
+            }
+        }
+
         // MARK: Pages
 
         /// Gives each page its room at the top, and follows the one on screen.
@@ -333,12 +358,14 @@ struct EPUBReader: UIViewControllerRepresentable {
             pages.currentFile = place.href
             updatePages()
             pages.pageShown()
+            // A new text size passes other places on its way back: not the reader's.
+            guard !textSizePlace.isKeeping else { return }
             onMove(place)
         }
 
         /// The bottom of the screen moved. The last file on screen tells if a chapter's end shows.
         func navigator(_ navigator: any ViewportObservingNavigator, viewportDidChange viewport: NavigatorViewport?) {
-            guard let last = viewport?.resources.last else { return }
+            guard let last = viewport?.resources.last, !textSizePlace.isKeeping else { return }
             let href = ReadiumBookOpener.href(last.href)
             onBottom(href, last.progression.upperBound)
             findReading(in: href)
@@ -360,7 +387,7 @@ struct EPUBReader: UIViewControllerRepresentable {
                     } catch {
                         return // The page moved again.
                     }
-                    guard let navigator = self?.navigator else { return }
+                    guard let navigator = self?.navigator, self?.textSizePlace.isKeeping == false else { return }
                     if case .success(let value) = await navigator.evaluateJavaScript(Self.readingScript),
                        let found = value as? [Any], found.count == 2,
                        let paragraph = found[0] as? Int, let starts = found[1] as? [String] {

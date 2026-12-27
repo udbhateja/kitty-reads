@@ -203,7 +203,8 @@ private struct ReadingScreen: View {
                         textSize: model.textSize,
                         jump: model.jump,
                         scroll: scroll,
-                        selection: selection
+                        selection: selection,
+                        firstChapterHref: book.chapters.firstChapterHref
                     ) { place in
                         model.moved(to: place)
                     } onBottom: { href, bottom in
