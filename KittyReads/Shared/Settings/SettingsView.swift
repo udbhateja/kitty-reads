@@ -476,7 +476,8 @@ private enum SettingsPreview {
             profile: FakeProfileService(),
             network: FakeNetworkStatus(isOnline: online),
             signOut: SignOut(auth: FakeBackend(), cleanup: SignOutCleanup(
-                clubs: clubs, recaps: RecapStore(folder: folder.appending(path: "Recaps")), defaults: defaults)),
+                clubs: clubs, recaps: RecapStore(folder: folder.appending(path: "Recaps")),
+                chats: ChatStore(folder: folder.appending(path: "Chats")), defaults: defaults)),
             defaults: defaults
         )
     }

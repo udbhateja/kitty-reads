@@ -19,6 +19,26 @@ enum AppAnswerService {
     }
 }
 
+/// Where the reader's AI member chats are saved.
+enum AppChatStore {
+    /// With `-chatDemo`, every question gets the same fake answer. Those chats go to a
+    /// throwaway folder, never into the book's real chat, where the fake answer would show
+    /// under a real question on the next normal launch (ticket 4.12, B8).
+    static func make(demo: Bool = isDemo) -> ChatStore {
+        demo ? ChatStore(folder: demoFolder) : ChatStore()
+    }
+
+    static let demoFolder = URL.temporaryDirectory.appending(path: "chat-demo", directoryHint: .isDirectory)
+
+    private static var isDemo: Bool {
+        #if DEBUG
+        ChatDemo.service != nil
+        #else
+        false
+        #endif
+    }
+}
+
 /// The voice service and microphone the app uses.
 enum AppVoice {
     /// Asks our server with the app's one connection, like the answers.

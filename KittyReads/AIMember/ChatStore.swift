@@ -5,7 +5,7 @@ import Foundation
 /// One small JSON file per book in Application Support/Chats, with one chat per member.
 /// Only questions and checked answers are saved. The voice copy is saved too, for Listen later.
 actor ChatStore {
-    private let folder: URL
+    nonisolated let folder: URL
 
     init(folder: URL = URL.applicationSupportDirectory.appending(path: "Chats", directoryHint: .isDirectory)) {
         self.folder = folder
@@ -41,6 +41,13 @@ actor ChatStore {
         let url = try fileURL(bookID)
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return }
         try FileManager.default.removeItem(at: url)
+    }
+
+    /// For sign-out: deletes the whole Chats folder, so the next guest on this phone
+    /// sees none of these chats (ticket 4.12, B9).
+    func removeAll() throws {
+        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
+        try FileManager.default.removeItem(at: folder)
     }
 
     // MARK: Files

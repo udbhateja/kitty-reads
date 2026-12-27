@@ -39,7 +39,7 @@ struct SignOutTests {
         let defaults = UserDefaults(suiteName: "SignOutTests-\(UUID().uuidString)") ?? .standard
         defaults.set("Neha", forKey: SettingsModel.nameKey)
 
-        try await SignOutCleanup(clubs: clubs, recaps: store, defaults: defaults).run()
+        try await SignOutCleanup(clubs: clubs, recaps: store, chats: ChatStore(folder: folder("chats")), defaults: defaults).run()
 
         #expect(defaults.string(forKey: SettingsModel.nameKey) == nil)
         #expect(!exists(recapsFolder))
@@ -52,24 +52,64 @@ struct SignOutTests {
         let clubs = MyClubs(service: FakeClubService(myUserID: UUID()), cache: ClubCache(folder: folder("clubs")))
         let recapsFolder = folder("recaps")
         let defaults = UserDefaults(suiteName: "SignOutTests-\(UUID().uuidString)") ?? .standard
-        try await SignOutCleanup(clubs: clubs, recaps: RecapStore(folder: recapsFolder), defaults: defaults).run()
+        let chatsFolder = folder("chats")
+        try await SignOutCleanup(clubs: clubs, recaps: RecapStore(folder: recapsFolder),
+                                 chats: ChatStore(folder: chatsFolder), defaults: defaults).run()
         #expect(!exists(recapsFolder))
+        #expect(!exists(chatsFolder))
+    }
+
+    /// Ticket 4.12, B9: the next guest on this phone sees none of this guest's AI member chats.
+    @Test func cleanupDeletesTheAIMemberChats() async throws {
+        let chatsFolder = folder("chats")
+        let chats = ChatStore(folder: chatsFolder)
+        let entry = ChatEntry(question: "Who is Dr. Mortimer?", status: .answered(FakeAnswerService.sampleAnswer))
+        try await chats.save([.margo: [entry]], for: FakeBookOpener.sampleBook.id)
+        try await chats.save([.quill: [entry]], for: "gutenberg-1342")
+        let defaults = UserDefaults(suiteName: "SignOutTests-\(UUID().uuidString)") ?? .standard
+        // The quiz and the first greeting use the last chat's language.
+        defaults.set(AILanguage.hindi.rawValue, forKey: LastChatLanguage.key)
+        let clubs = MyClubs(service: FakeClubService(myUserID: UUID()), cache: ClubCache(folder: folder("clubs")))
+
+        try await SignOutCleanup(clubs: clubs, recaps: RecapStore(folder: folder("recaps")),
+                                 chats: chats, defaults: defaults).run()
+
+        #expect(!exists(chatsFolder))
+        #expect(try await chats.chats(for: FakeBookOpener.sampleBook.id).isEmpty)
+        #expect(try await chats.chats(for: "gutenberg-1342").isEmpty)
+        #expect(defaults.string(forKey: LastChatLanguage.key) == nil)
+
+        // The next guest opens the same book: only the greeting shows.
+        let next = ChatModel(
+            book: FakeBookOpener.sampleBook,
+            reachedChapter: 2,
+            answers: FakeAnswerService(),
+            loadIndex: { _ in FakeAnswerService.sampleBook },
+            store: chats,
+            dailyLimit: DailyLimit(defaults: defaults)
+        )
+        await next.load()
+        #expect(next.showsGreeting)
+        #expect(next.entries.isEmpty)
     }
 }
 
 /// Ticket 11.7.1: "Sign out" in Settings, for a guest.
 @MainActor
 struct SignOutButtonTests {
-    /// What the phone holds for one guest: a saved club, an unfinished recording and the name.
+    /// What the phone holds for one guest: a saved club, an unfinished recording, an AI member chat and the name.
     private struct Phone {
         let clubsFolder: URL
         let recapsFolder: URL
+        let chatsFolder: URL
         let clubs: MyClubs
         let store: RecapStore
+        let chats: ChatStore
         let defaults: UserDefaults
 
         var hasClubs: Bool { !clubs.clubs.isEmpty && exists(clubsFolder) }
         var hasRecordings: Bool { exists(recapsFolder) }
+        var hasChats: Bool { exists(chatsFolder) }
         var hasName: Bool { defaults.string(forKey: SettingsModel.nameKey) != nil }
     }
 
@@ -86,11 +126,17 @@ struct SignOutButtonTests {
         try await store.save(PendingMeeting(id: UUID(), clubID: club.id, recordedAt: .now, seconds: 20,
                                             loudest: -20, stoppedAtLimit: false))
 
+        let chatsFolder = base.appending(path: "Chats", directoryHint: .isDirectory)
+        let chats = ChatStore(folder: chatsFolder)
+        try await chats.save([.margo: [ChatEntry(question: "Kya hua?", status: .answered(FakeAnswerService.sampleAnswer))]],
+                             for: FakeBookOpener.sampleBook.id)
+
         let defaults = UserDefaults(suiteName: "SignOutTests-\(UUID().uuidString)") ?? .standard
         defaults.set("Neha", forKey: SettingsModel.nameKey)
 
-        let phone = Phone(clubsFolder: clubsFolder, recapsFolder: recapsFolder, clubs: clubs, store: store, defaults: defaults)
-        try #require(phone.hasClubs && phone.hasRecordings && phone.hasName)
+        let phone = Phone(clubsFolder: clubsFolder, recapsFolder: recapsFolder, chatsFolder: chatsFolder,
+                          clubs: clubs, store: store, chats: chats, defaults: defaults)
+        try #require(phone.hasClubs && phone.hasRecordings && phone.hasChats && phone.hasName)
         return phone
     }
 
@@ -100,7 +146,7 @@ struct SignOutButtonTests {
             profile: FakeProfileService(),
             network: FakeNetworkStatus(isOnline: online),
             signOut: SignOut(auth: auth, cleanup: SignOutCleanup(
-                clubs: phone.clubs, recaps: phone.store, defaults: phone.defaults)),
+                clubs: phone.clubs, recaps: phone.store, chats: phone.chats, defaults: phone.defaults)),
             defaults: phone.defaults
         )
     }
@@ -130,6 +176,7 @@ struct SignOutButtonTests {
         #expect(await auth.recordingsWereThereAtSignOut == true)
         #expect(!phone.hasClubs && phone.clubs.clubs.isEmpty)
         #expect(!phone.hasRecordings)
+        #expect(!phone.hasChats)
         #expect(!phone.hasName)
         #expect(model.note == nil)
         try await waitUntil { login.phase == .typing }
@@ -147,7 +194,7 @@ struct SignOutButtonTests {
         #expect(!model.asksToSignOut)
         #expect(await auth.signOuts == 0)
         #expect(await auth.currentUserID() != nil)
-        #expect(phone.hasClubs && phone.hasRecordings && phone.hasName)
+        #expect(phone.hasClubs && phone.hasRecordings && phone.hasChats && phone.hasName)
         #expect(model.note == nil)
     }
 
@@ -164,14 +211,14 @@ struct SignOutButtonTests {
         #expect(model.note == .signOutFailed)
         #expect(!model.isSigningOut)
         #expect(await auth.currentUserID() != nil)
-        #expect(phone.hasClubs && phone.hasRecordings && phone.hasName)
+        #expect(phone.hasClubs && phone.hasRecordings && phone.hasChats && phone.hasName)
         #expect(login.phase == .signedIn)
 
         // "Try again" once the server answers.
         auth.setFailure(nil)
         await model.confirmSignOut()
         #expect(model.note == nil)
-        #expect(!phone.hasClubs && !phone.hasRecordings)
+        #expect(!phone.hasClubs && !phone.hasRecordings && !phone.hasChats)
         try await waitUntil { login.phase == .typing }
     }
 
@@ -187,7 +234,7 @@ struct SignOutButtonTests {
         await model.confirmSignOut()
 
         #expect(model.note == .offline)
-        #expect(!phone.hasClubs && !phone.hasRecordings && !phone.hasName)
+        #expect(!phone.hasClubs && !phone.hasRecordings && !phone.hasChats && !phone.hasName)
         try await waitUntil { login.phase == .typing }
     }
 
@@ -200,7 +247,7 @@ struct SignOutButtonTests {
             profile: FakeProfileService(),
             network: FakeNetworkStatus(isOnline: true),
             signOut: SignOut(auth: auth, cleanup: SignOutCleanup(
-                clubs: phone.clubs, recaps: phone.store, defaults: phone.defaults)),
+                clubs: phone.clubs, recaps: phone.store, chats: phone.chats, defaults: phone.defaults)),
             defaults: phone.defaults
         )
         let restoring = Task { await model.restore() }

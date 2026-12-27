@@ -315,7 +315,8 @@ struct SettingsModelTests {
             profile: profile,
             network: network ?? FakeNetworkStatus(isOnline: online),
             signOut: SignOut(auth: FakeBackend(), cleanup: SignOutCleanup(
-                clubs: clubs, recaps: RecapStore(folder: folder.appending(path: "Recaps")), defaults: saved)),
+                clubs: clubs, recaps: RecapStore(folder: folder.appending(path: "Recaps")),
+                chats: ChatStore(folder: folder.appending(path: "Chats")), defaults: saved)),
             defaults: saved
         )
     }

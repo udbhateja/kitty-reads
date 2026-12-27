@@ -25,9 +25,9 @@ struct SignOut {
         do {
             try await cleanup.run()
         } catch {
-            // The clubs are gone, but a recordings folder couldn't be deleted. Login already
-            // shows, so there is no one to tell. Its clubs belong to the old guest, whom
-            // no new guest can reach, so the recordings can't show again.
+            // Very rare: the clubs are gone, but the chats or the recordings folder couldn't be
+            // deleted. Login already shows, so there is no one to tell. The recordings' clubs
+            // belong to the old guest, whom no new guest can reach, so they can't show again.
         }
         return true
     }

@@ -211,7 +211,7 @@ final class SettingsModel {
     }
 
     /// The message's "Sign out", and "Try again" after it didn't work.
-    /// Signs out, then clears the clubs and recordings on the phone. Login then shows by itself.
+    /// Signs out, then clears the clubs, AI member chats and recordings on the phone. Login then shows by itself.
     func confirmSignOut() async {
         asksToSignOut = false
         guard canSignOut else { return }

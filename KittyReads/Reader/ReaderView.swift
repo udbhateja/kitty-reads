@@ -66,6 +66,7 @@ struct ReaderView: View {
             members: AIMember.members(count: model.aiMemberCount),
             reachedChapter: model.reachedChapter,
             answers: answerService,
+            store: AppChatStore.make(),
             voice: voiceService,
             recorder: AppVoice.makeRecorder()
         )
