@@ -3,6 +3,8 @@ import SwiftUI
 /// Find a book: search Project Gutenberg by title or author.
 struct FindBookView: View {
     @Bindable var model: FindBookModel
+    /// False from Start a club: clubs use free books only, so there is no Add bar.
+    var allowsOwnBooks = true
 
     @Environment(\.dismiss) private var dismiss
     /// True when Home pushed this screen. Then it shows the back arrow.
@@ -28,10 +30,11 @@ struct FindBookView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if let failure = model.importFailure {
+                    // The model is shared, so a file that failed from Home must not show here.
+                    if allowsOwnBooks, let failure = model.importFailure {
                         ImportFailureStrip(failure: failure)
                     }
-                    FindBookContent(model: model)
+                    FindBookContent(model: model, allowsOwnBooks: allowsOwnBooks)
                     // At the largest text sizes a pinned bar would leave the page no room.
                     if typeSize.isAccessibilitySize {
                         addBar
@@ -65,9 +68,11 @@ struct FindBookView: View {
 }
 
 private extension FindBookView {
-    var addBar: some View {
-        AddOwnBookBar(isImporting: model.isImporting) {
-            await model.addOwnBook()
+    @ViewBuilder var addBar: some View {
+        if allowsOwnBooks {
+            AddOwnBookBar(isImporting: model.isImporting) {
+                await model.addOwnBook()
+            }
         }
     }
 }
@@ -75,6 +80,7 @@ private extension FindBookView {
 /// The part under the search bar. One view for each phase.
 private struct FindBookContent: View {
     let model: FindBookModel
+    let allowsOwnBooks: Bool
 
     var body: some View {
         switch model.phase {
@@ -126,7 +132,11 @@ private struct FindBookContent: View {
             .padding(.top, 4)
 
         case .offline:
-            NoteStrip(icon: "wifi.slash", text: "No internet. You can still add your own EPUB or PDF.", buttonTitle: "Try again") {
+            NoteStrip(
+                icon: "wifi.slash",
+                text: allowsOwnBooks ? "No internet. You can still add your own EPUB or PDF." : "No internet.",
+                buttonTitle: "Try again"
+            ) {
                 model.submit()
             }
             .padding(.top, 4)
@@ -147,8 +157,9 @@ private struct FindBookContent: View {
     }
 }
 
-/// The Add bar (DESIGN.md, Find a book): always there, under the results. At the
-/// largest text sizes it comes after them in the scrolling page.
+/// The Add bar (DESIGN.md, Find a book): under the results, except when the screen
+/// opens from Start a club. At the largest text sizes it comes after them in the
+/// scrolling page.
 private struct AddOwnBookBar: View {
     let isImporting: Bool
     let action: @MainActor () async -> Void

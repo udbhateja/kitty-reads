@@ -38,7 +38,7 @@ struct StartOrJoinView: View {
         .task(id: findModel.downloads.onPhoneCount) { await model.loadBooks() }
         .onChange(of: model.isOnline) { model.networkChanged() }
         .navigationDestination(isPresented: $findsBook) {
-            FindBookView(model: findModel)
+            FindBookView(model: findModel, allowsOwnBooks: false)
         }
     }
 }
