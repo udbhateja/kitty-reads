@@ -132,6 +132,18 @@ export async function serverRpc(name: string, args: Record<string, unknown>): Pr
   return result ? JSON.parse(result) : null;
 }
 
+/**
+ * Calls Supabase Auth's admin API with the server's key, as supabase-js does.
+ * `path` is after /auth/v1/admin/, like "users/<id>". Gives the reply back unread.
+ */
+export async function serverAuthAdmin(method: "GET" | "DELETE", path: string): Promise<Response> {
+  const key = supabaseKey("SUPABASE_SECRET_KEYS");
+  return await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/admin/${path}`, {
+    method,
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+  });
+}
+
 // Input checks. Each one throws 400 with the name of the bad field.
 
 export function object(value: unknown, name: string): Record<string, unknown> {

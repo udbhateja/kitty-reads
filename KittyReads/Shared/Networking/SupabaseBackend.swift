@@ -97,6 +97,10 @@ final class SupabaseBackend: Backend {
         }
     }
 
+    func deleteAccount(appleCode: String?) async throws {
+        _ = try await call("delete-account", body: DeleteAccountRequest(appleCode: appleCode), as: DeleteAccountReply.self)
+    }
+
     // MARK: EdgeFunctionService
 
     func call<Body: Encodable & Sendable, Reply: CheckedReply>(

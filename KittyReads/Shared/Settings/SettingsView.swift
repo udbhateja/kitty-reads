@@ -1,7 +1,7 @@
 import StoreKit
 import SwiftUI
 
-/// Settings: my name, my membership, Restore, my account, Sign out, Terms and Privacy.
+/// Settings: my name, my membership, Restore, my account, Sign out, Delete my account, Terms and Privacy.
 /// It opens from the settings icon on Home (DESIGN.md, section 5, "Settings").
 struct SettingsView: View {
     @State private var model: SettingsModel
@@ -35,6 +35,8 @@ struct SettingsView: View {
                     }
                     SignOutButton(model: model, onTap: askToSignOut)
                         .padding(.top, 28)
+                    DeleteAccountButton(model: model, onTap: askToDelete)
+                        .padding(.top, 10)
                 }
                 // A strip sits 14 pt under the header.
                 .padding(.top, model.note == nil ? 20 : 14)
@@ -96,6 +98,16 @@ struct SettingsView: View {
                     onOther: cancelSwitch
                 )
                 .transition(.move(edge: .bottom))
+            } else if model.asksToDelete {
+                PaperMessage(
+                    title: SettingsWords.deleteTitle,
+                    text: model.deleteText,
+                    mainButton: SettingsWords.deleteAccount,
+                    otherButton: SettingsWords.cancel,
+                    onMain: confirmDelete,
+                    onOther: cancelDelete
+                )
+                .transition(.move(edge: .bottom))
             }
         }
         .manageSubscriptionsSheet(isPresented: $isManaging)
@@ -114,6 +126,18 @@ struct SettingsView: View {
 
     private func confirmSignOut() {
         Task { await model.confirmSignOut() }
+    }
+
+    private func askToDelete() {
+        withMotion(Motion.removeMessage, reduceMotion: reduceMotion) { model.askToDelete() }
+    }
+
+    private func cancelDelete() {
+        withMotion(Motion.removeMessage, reduceMotion: reduceMotion) { model.cancelDelete() }
+    }
+
+    private func confirmDelete() {
+        Task { await model.confirmDelete() }
     }
 
     private func cancelSwitch() {
@@ -157,6 +181,9 @@ private struct SettingsNote: View {
         case .appleFailed:
             // No button: Apple's button is the way to try again.
             NoteStrip(icon: "exclamationmark.triangle.fill", text: Self.words(for: note))
+        case .deleteFailed:
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: Self.words(for: note),
+                      buttonTitle: SettingsWords.tryAgain) { await model.confirmDelete() }
         }
     }
 
@@ -165,7 +192,7 @@ private struct SettingsNote: View {
         case .offline: SettingsWords.offline
         case .nothingToRestore: MembershipWords.nothingToRestore
         case .restoreFailed: MembershipWords.didntGoThrough
-        case .nameNotSaved, .nameNotLoaded, .signOutFailed, .appleFailed: SettingsWords.didntWork
+        case .nameNotSaved, .nameNotLoaded, .signOutFailed, .appleFailed, .deleteFailed: SettingsWords.didntWork
         }
     }
 }
@@ -337,6 +364,24 @@ private struct SignOutButton: View {
         .buttonStyle(.paper(.outlined))
         .disabled(!model.canSignOut && !model.isSigningOut)
         .paperLoading(model.isSigningOut)
+        .padding(.horizontal, Spacing.screenEdge)
+    }
+}
+
+/// "Delete my account": full width, outlined, 50 pt high, under "Sign out" (ticket 11.8).
+/// It opens the delete message. Turned off with no internet.
+private struct DeleteAccountButton: View {
+    let model: SettingsModel
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            Text(model.isDeleting ? SettingsWords.deleting : SettingsWords.deleteAccount)
+                .frame(maxWidth: .infinity, minHeight: 34)
+        }
+        .buttonStyle(.paper(.outlined))
+        .disabled(!model.canDelete && !model.isDeleting)
+        .paperLoading(model.isDeleting)
         .padding(.horizontal, Spacing.screenEdge)
     }
 }

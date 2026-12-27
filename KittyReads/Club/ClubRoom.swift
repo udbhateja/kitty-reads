@@ -98,16 +98,18 @@ final class ClubRoom {
     }
 
     /// The friend's name for a message, or nil for an AI member's answer.
+    /// A friend who deleted their account shows as "Neha (Deleted)".
     func senderName(of message: ClubMessage) -> String? {
-        name(of: message.senderID)
+        name(of: message.senderID, deletedName: message.deletedSenderName)
     }
 
     /// The friend's name for a hidden message, or nil for an AI member's answer.
     func senderName(of hidden: HiddenMessage) -> String? {
-        name(of: hidden.senderID)
+        name(of: hidden.senderID, deletedName: hidden.deletedSenderName)
     }
 
-    private func name(of senderID: UUID?) -> String? {
+    private func name(of senderID: UUID?, deletedName: String?) -> String? {
+        if let deletedName { return SettingsWords.deletedName(deletedName) }
         guard let senderID else { return nil }
         return members.first { $0.userID == senderID }?.name ?? "Reader"
     }

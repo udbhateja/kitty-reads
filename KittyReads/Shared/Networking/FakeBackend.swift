@@ -94,6 +94,22 @@ actor FakeBackend: Backend {
         userID = nil
     }
 
+    /// Like the server: "delete-account" answers with what `setReplies` gave it. The phone stays signed in.
+    func deleteAccount(appleCode: String?) async throws {
+        _ = try await call("delete-account", body: DeleteAccountRequest(appleCode: appleCode), as: DeleteAccountReply.self)
+    }
+
+    /// What each "Delete my account" sent, in order.
+    var deleteRequests: [DeleteAccountRequest] {
+        sentBodies.filter { $0.function == "delete-account" }
+            .compactMap { try? JSONDecoder().decode(DeleteAccountRequestCopy.self, from: $0.body) }
+            .map { DeleteAccountRequest(appleCode: $0.appleCode) }
+    }
+
+    private struct DeleteAccountRequestCopy: Decodable {
+        let appleCode: String?
+    }
+
     func call<Body: Encodable & Sendable, Reply: CheckedReply>(
         _ function: String,
         body: Body,

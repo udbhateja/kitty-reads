@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// What Settings shows (DESIGN.md, section 5, "Settings"): my name, my membership,
-/// "Become a member", "Restore", my account with "Continue with Apple" for a guest (ticket 11.7), and "Sign out".
+/// "Become a member", "Restore", my account with "Continue with Apple" for a guest (ticket 11.7), "Sign out"
+/// and "Delete my account" (ticket 11.8).
 @MainActor
 @Observable
 final class SettingsModel {
@@ -22,6 +23,8 @@ final class SettingsModel {
         case signOutFailed
         /// "That didn't work.": Apple sign-in didn't link, or the switch didn't happen.
         case appleFailed
+        /// "That didn't work." with "Try again": the account wasn't deleted.
+        case deleteFailed
     }
 
     /// The name my club sees. Nil until it is known.
@@ -48,12 +51,16 @@ final class SettingsModel {
     /// The switch message is open: this Apple Account already has its own user.
     var asksToSwitch: Bool { pendingSwitch != nil }
     private var pendingSwitch: AppleCredential?
+    /// The delete message is open.
+    private(set) var asksToDelete = false
+    private(set) var isDeleting = false
 
     let membership: Membership
     private let profile: any ProfileService
     private let network: any NetworkStatus
     private let defaults: UserDefaults
     private let signOut: SignOut
+    private let deleteAccount: DeleteAccount
     private var problem: Note?
 
     /// The last name from the server, so Settings shows it with no internet too.
@@ -64,12 +71,14 @@ final class SettingsModel {
         profile: any ProfileService,
         network: any NetworkStatus,
         signOut: SignOut,
+        apple: any AppleConfirming = AppleConfirmSheet(),
         defaults: UserDefaults = .standard
     ) {
         self.membership = membership
         self.profile = profile
         self.network = network
         self.signOut = signOut
+        deleteAccount = DeleteAccount(signOut: signOut, apple: apple)
         self.defaults = defaults
         name = defaults.string(forKey: Self.nameKey)
     }
@@ -103,7 +112,7 @@ final class SettingsModel {
         }
     }
 
-    var canChange: Bool { !isOffline && !isEditing && !isRestoring && !isLinking }
+    var canChange: Bool { !isOffline && !isEditing && !isRestoring && !isLinking && !isDeleting }
 
     /// "Manage" shows only for Annual: Apple's own screen can cancel it.
     var showsManage: Bool { plan == .annual }
@@ -114,13 +123,26 @@ final class SettingsModel {
     /// With no internet it still opens the paywall, which says so itself.
     var canJoin: Bool { !isRestoring }
 
-    var canRestore: Bool { !isOffline && !isRestoring && !isSaving && !isSigningOut && !isLinking }
+    var canRestore: Bool { !isOffline && !isRestoring && !isSaving && !isSigningOut && !isLinking && !isDeleting }
 
     /// Works with no internet too: then it signs out on the phone only.
-    var canSignOut: Bool { !isRestoring && !isSaving && !isSigningOut && !isLinking }
+    var canSignOut: Bool { !isRestoring && !isSaving && !isSigningOut && !isLinking && !isDeleting }
 
     /// Apple's button, for a guest: needs internet and nothing else going on.
-    var canLinkApple: Bool { isGuest && !isOffline && !isRestoring && !isSaving && !isSigningOut && !isLinking }
+    var canLinkApple: Bool {
+        isGuest && !isOffline && !isRestoring && !isSaving && !isSigningOut && !isLinking && !isDeleting
+    }
+
+    /// "Delete my account": needs internet, a known account, and nothing else going on.
+    var canDelete: Bool {
+        signInKind != nil && !isOffline && !isRestoring && !isSaving && !isSigningOut && !isLinking && !isDeleting
+    }
+
+    /// The delete message's words, with my name as the club will show it. An Apple user also hears about Apple.
+    var deleteText: String {
+        let text = SettingsWords.deleteText(name: name ?? GuestName.serverDefault)
+        return signInKind == .apple ? text + " " + SettingsWords.deleteTextApple : text
+    }
 
     /// The sign-out message's words: a guest can't sign back in, an Apple user can.
     var signOutText: String {
@@ -247,6 +269,33 @@ final class SettingsModel {
         }
     }
 
+    /// "Delete my account": the delete message opens.
+    func askToDelete() {
+        guard canDelete else { return }
+        isEditing = false
+        clearProblem()
+        asksToDelete = true
+    }
+
+    /// "Cancel", or a tap outside the message. Nothing changes.
+    func cancelDelete() {
+        asksToDelete = false
+    }
+
+    /// The message's "Delete my account", and "Try again" after it didn't work.
+    /// An Apple user confirms with Apple first. Then the server deletes the account,
+    /// the phone is cleared as Sign out does, and Login shows by itself.
+    func confirmDelete() async {
+        asksToDelete = false
+        guard canDelete, let kind = signInKind else { return }
+        if problem == .deleteFailed { problem = nil }
+        isDeleting = true
+        defer { isDeleting = false }
+        if await deleteAccount.run(kind: kind) == .failed {
+            problem = .deleteFailed
+        }
+    }
+
     /// A guest's "Continue with Apple": Apple's sheet closed. Links Apple to this guest, so the name and clubs stay.
     /// If this Apple Account already has its own user, the switch message opens.
     func appleSheetEnded(_ result: AppleSheetResult) async {
@@ -347,6 +396,17 @@ nonisolated enum SettingsWords {
     static let switchTitle = "Switch accounts?"
     static let switchText = "This Apple Account already has its own clubs. You're a guest, so if you switch, you can't come back. You'll lose access to this guest's clubs, chats and recaps."
     static let switchButton = "Switch"
+    static let deleteAccount = "Delete my account"
+    static let deleting = "Deleting…"
+    static let deleteTitle = "Delete my account?"
+    static let deleteTextApple = "Apple will ask you to confirm. If you sign in again, you start a new, empty account."
+    /// How a deleted friend's name shows in the club chat (Uday, 28 Dec): "Neha (Deleted)".
+    static func deletedName(_ name: String) -> String { "\(name) (Deleted)" }
+
+    /// Ticket 11.8, Uday 28 Dec.
+    static func deleteText(name: String) -> String {
+        "This deletes your account for good. Your messages stay in your clubs as “\(deletedName(name))”. A club where you're the only member is deleted. You can't undo this."
+    }
 
     /// "Renews on 25 Dec 2027" or "Ends on 25 Dec 2027".
     static func term(_ renewal: Renewal, locale: Locale) -> String {

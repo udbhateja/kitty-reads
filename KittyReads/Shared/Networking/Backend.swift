@@ -22,6 +22,26 @@ protocol AuthService: Sendable {
     /// How the signed-in user signed in, or nil when there is none.
     func signInKind() async -> SignInKind?
     func signOut() async throws
+    /// "Delete my account" (ticket 11.8): our server deletes this user and their login.
+    /// Their messages stay in their clubs as "Neha (Deleted)". The phone is still signed in after it:
+    /// `DeleteAccount` signs out and clears the phone next.
+    /// - Parameter appleCode: for an Apple user, Apple's one-time code from just now, so the server can revoke
+    ///   the Apple token. Nil for a guest.
+    func deleteAccount(appleCode: String?) async throws
+}
+
+/// What "Delete my account" sends. Field names match `supabase/functions/delete-account`.
+nonisolated struct DeleteAccountRequest: Encodable, Equatable, Sendable {
+    let appleCode: String?
+}
+
+/// The server's `{ "deleted": true }`.
+nonisolated struct DeleteAccountReply: CheckedReply {
+    let deleted: Bool
+
+    func check() throws {
+        guard deleted else { throw ReplyCheckError(reason: "not deleted") }
+    }
 }
 
 /// A guest can never sign back in. An Apple user can, on any phone.

@@ -65,6 +65,51 @@ nonisolated enum AppleSheetResult: Equatable {
     }
 }
 
+/// How Apple's sheet ended for "Delete my account" (ticket 11.8). The one-time code lets our server
+/// revoke the Apple token, as Apple's rules ask.
+nonisolated enum AppleConfirmResult: Equatable {
+    case code(String)
+    /// The reader closed the sheet: nothing is deleted, and nothing shows.
+    case cancelled
+    /// Apple said no, or sent no code.
+    case failed
+
+    static func from(_ result: Result<ASAuthorization, any Error>) -> AppleConfirmResult {
+        switch result {
+        case .success(let authorization):
+            guard let apple = authorization.credential as? ASAuthorizationAppleIDCredential,
+                  let data = apple.authorizationCode,
+                  let code = String(data: data, encoding: .utf8), !code.isEmpty
+            else { return .failed }
+            return .code(code)
+        case .failure(let error):
+            return (error as? ASAuthorizationError)?.code == .canceled ? .cancelled : .failed
+        }
+    }
+}
+
+/// Asks the person to confirm with Apple, for a fresh one-time code. A protocol, so tests can answer.
+@MainActor
+protocol AppleConfirming {
+    func confirm() async -> AppleConfirmResult
+}
+
+/// Apple's own sheet, with no name or email asked: Apple already has this app's account.
+@MainActor
+final class AppleConfirmSheet: AppleConfirming {
+    private let sheet = AppleSheet()
+
+    func confirm() async -> AppleConfirmResult {
+        await withCheckedContinuation { continuation in
+            let opened = sheet.open(scopes: []) { result, _ in
+                continuation.resume(returning: AppleConfirmResult.from(result))
+            }
+            // A sheet is already open. Never seen: the delete message is gone by now.
+            if !opened { continuation.resume(returning: .cancelled) }
+        }
+    }
+}
+
 /// Apple's own "Continue with Apple" button, black in light mode and white in dark.
 /// Apple's rules let us change only its size and corners. It gets the size of the app's full-width
 /// paper buttons, so it matches "Continue as guest" at every text size, and square corners, like cut paper.
@@ -137,19 +182,29 @@ private struct AppleIDButton: UIViewRepresentable {
 
 /// Opens Apple's sheet, with a new nonce each time, and hands back how it ended.
 @MainActor
-private final class AppleSheet: NSObject, ASAuthorizationControllerDelegate,
-                                ASAuthorizationControllerPresentationContextProviding {
+final class AppleSheet: NSObject, ASAuthorizationControllerDelegate,
+                        ASAuthorizationControllerPresentationContextProviding {
     private var nonce = ""
-    private var onResult: ((AppleSheetResult) -> Void)?
+    private var onResult: ((Result<ASAuthorization, any Error>, String) -> Void)?
     /// Kept until Apple answers.
     private var controller: ASAuthorizationController?
 
+    /// Sign-in: asks for the name, for a new account.
     func open(_ onResult: @escaping (AppleSheetResult) -> Void) {
+        open(scopes: [.fullName, .email]) { result, nonce in
+            onResult(AppleSheetResult.from(result, rawNonce: nonce))
+        }
+    }
+
+    /// - Returns: false when a sheet is already open. Then `onResult` never runs.
+    @discardableResult
+    func open(scopes: [ASAuthorization.Scope],
+              _ onResult: @escaping (Result<ASAuthorization, any Error>, String) -> Void) -> Bool {
         // One sheet at a time.
-        guard controller == nil else { return }
+        guard controller == nil else { return false }
         nonce = AppleNonce.make()
         let request = ASAuthorizationAppleIDProvider().createRequest()
-        request.requestedScopes = [.fullName, .email]
+        request.requestedScopes = scopes
         request.nonce = AppleNonce.hashed(nonce)
         let controller = ASAuthorizationController(authorizationRequests: [request])
         controller.delegate = self
@@ -157,6 +212,7 @@ private final class AppleSheet: NSObject, ASAuthorizationControllerDelegate,
         self.controller = controller
         self.onResult = onResult
         controller.performRequests()
+        return true
     }
 
     func authorizationController(controller: ASAuthorizationController,
@@ -181,6 +237,6 @@ private final class AppleSheet: NSObject, ASAuthorizationControllerDelegate,
         let done = onResult
         onResult = nil
         controller = nil
-        done?(AppleSheetResult.from(result, rawNonce: nonce))
+        done?(result, nonce)
     }
 }

@@ -33,6 +33,7 @@ The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig).
 ## What works today
 
 - **Sign in with Apple:** one tap, and your clubs and club chat come back on a new phone. Or **continue as a guest**: type a name, no email or password.
+- **Delete my account:** in Settings. It deletes your account on our server and signs out. Your club messages stay, as "Neha (Deleted)".
 - **Books:** search Project Gutenberg, download a free classic and read it on your phone.
 - **Your own books:** import an EPUB or PDF from Files. The AI is off for PDFs.
 - **AI members:** Margo, Quill and Paige answer from the chapters you have reached. Ask from the reader, or select a line.
@@ -107,6 +108,8 @@ supabase db push
 supabase secrets set SARVAM_API_KEY=YOUR_SARVAM_KEY
 supabase functions deploy
 ```
+
+   For "Delete my account" with Sign in with Apple, also set `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (a key with Sign in with Apple turned on, from your Apple Developer account), so the server can revoke the Apple token. Guests don't need them.
 
 4. In `Config/App.xcconfig`, set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to your project's values. Keep `$()` between the two slashes of the URL. Never put a secret key here.
 

@@ -35,11 +35,11 @@ nonisolated struct ClubMember: Codable, Sendable, Hashable, Identifiable {
     var id: UUID { userID }
 }
 
-/// One chat message. It comes from a person or from an AI member, never both.
+/// One chat message. It comes from a person, an AI member, or a person who deleted their account.
 nonisolated struct ClubMessage: Codable, Sendable, Hashable, Identifiable {
     let id: Int64
     let clubID: UUID
-    /// The friend who wrote it. Empty for an AI member's answer.
+    /// The friend who wrote it. Empty for an AI member's answer, and once the friend deleted their account.
     let senderID: UUID?
     /// Which AI member answered: 1, 2 or 3. Empty for a friend's message.
     let aiMember: Int?
@@ -63,6 +63,9 @@ nonisolated struct ClubMessage: Codable, Sendable, Hashable, Identifiable {
     /// The answer's language, which the voice needs.
     var voiceLanguage: AILanguage? = nil
 
+    /// The name of a friend who deleted their account (ticket 11.8). The chat shows "Neha (Deleted)".
+    var deletedSenderName: String? = nil
+
     enum CodingKeys: String, CodingKey {
         case id, body, chapter
         case clubID = "club_id"
@@ -70,6 +73,7 @@ nonisolated struct ClubMessage: Codable, Sendable, Hashable, Identifiable {
         case aiMember = "ai_member"
         case forEveryone = "for_everyone"
         case createdAt = "created_at"
+        case deletedSenderName = "deleted_sender_name"
         case askedBy = "asked_by"
         case quoteText = "quote_text"
         case quoteChapter = "quote_chapter"
@@ -103,6 +107,8 @@ nonisolated struct HiddenMessage: Codable, Sendable, Hashable, Identifiable {
     let aiMember: Int?
     let chapter: Int
     let createdAt: Date
+    /// The name of a friend who deleted their account (ticket 11.8).
+    var deletedSenderName: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, chapter
@@ -110,6 +116,7 @@ nonisolated struct HiddenMessage: Codable, Sendable, Hashable, Identifiable {
         case senderID = "sender_id"
         case aiMember = "ai_member"
         case createdAt = "created_at"
+        case deletedSenderName = "deleted_sender_name"
     }
 }
 

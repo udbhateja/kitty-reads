@@ -214,6 +214,7 @@ private final class HeldAuth: AuthService {
     func linkApple(_ credential: AppleCredential) async throws {}
     func signInKind() async -> SignInKind? { nil }
     func signOut() async throws {}
+    func deleteAccount(appleCode: String?) async throws {}
 
     func finish() {
         held?.resume()

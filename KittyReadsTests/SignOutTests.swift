@@ -318,6 +318,8 @@ private final class SignOutAuth: AuthService {
 
     func signInKind() async -> SignInKind? { userID == nil ? nil : .guest }
 
+    func deleteAccount(appleCode: String?) async throws {}
+
     func signOut() async throws {
         signOuts += 1
         recordingsWereThereAtSignOut = FileManager.default.fileExists(atPath: recapsFolder.path(percentEncoded: false))
