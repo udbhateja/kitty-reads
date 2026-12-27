@@ -1,14 +1,14 @@
 import Foundation
 import Observation
 
-/// What Login shows: "Sign in with Apple" or "Continue as guest", then the name step (ticket 11.7).
+/// What Login shows: "Continue with Apple" or "Continue as guest", then the name step (ticket 11.7).
 @MainActor
 @Observable
 final class LoginModel {
     enum Phase: Equatable {
         /// Reading the user saved on the phone.
         case checking
-        /// No user yet. "Sign in with Apple" and "Continue as guest".
+        /// No user yet. "Continue with Apple" and "Continue as guest".
         case choosing
         /// Apple said yes. Our server signs in, then the name is checked.
         case signingInWithApple

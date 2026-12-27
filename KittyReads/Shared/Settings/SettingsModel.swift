@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// What Settings shows (DESIGN.md, section 5, "Settings"): my name, my membership,
-/// "Become a member", "Restore", my account with "Sign in with Apple" for a guest (ticket 11.7), and "Sign out".
+/// "Become a member", "Restore", my account with "Continue with Apple" for a guest (ticket 11.7), and "Sign out".
 @MainActor
 @Observable
 final class SettingsModel {
@@ -247,7 +247,7 @@ final class SettingsModel {
         }
     }
 
-    /// A guest's "Sign in with Apple": Apple's sheet closed. Links Apple to this guest, so the name and clubs stay.
+    /// A guest's "Continue with Apple": Apple's sheet closed. Links Apple to this guest, so the name and clubs stay.
     /// If this Apple Account already has its own user, the switch message opens.
     func appleSheetEnded(_ result: AppleSheetResult) async {
         guard canLinkApple else { return }

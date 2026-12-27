@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Login (DESIGN.md, Login): "Sign in with Apple" or "Continue as guest" (ticket 11.7),
+/// Login (DESIGN.md, Login): "Continue with Apple" or "Continue as guest" (ticket 11.7),
 /// then the name step for a guest, or for a new Apple account that came with no name.
 struct LoginView: View {
     @Bindable var model: LoginModel
@@ -79,7 +79,7 @@ private struct ChoiceButtons: View {
             if model.isSigningInWithApple {
                 // Apple's button can't say what is happening, so a paper button of the same size does.
                 Button {} label: {
-                    Text(LoginWords.signingIn).frame(maxWidth: .infinity, minHeight: 40)
+                    Text(LoginWords.signingIn).frame(maxWidth: .infinity, minHeight: AppleButtonWords.labelHeight)
                 }
                 .buttonStyle(.paper(.normal))
                 .paperLoading(true)

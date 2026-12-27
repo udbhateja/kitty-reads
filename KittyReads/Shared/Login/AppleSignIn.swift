@@ -65,28 +65,44 @@ nonisolated enum AppleSheetResult: Equatable {
     }
 }
 
-/// Apple's own "Sign in with Apple" button, black in light mode and white in dark.
-/// Apple's rules let us change only its size and corners: it gets square corners, like cut paper.
+/// Apple's own "Continue with Apple" button, black in light mode and white in dark.
+/// Apple's rules let us change only its size and corners. It gets the size of the app's full-width
+/// paper buttons, so it matches "Continue as guest" at every text size, and square corners, like cut paper.
 /// Only UIKit's button can change its corners, so this wraps it.
 struct AppleButton: View {
     let onResult: (AppleSheetResult) -> Void
 
     @State private var sheet = AppleSheet()
-    @ScaledMetric(relativeTo: .title3) private var height: CGFloat = 56
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        AppleIDButton(isDark: colorScheme == .dark) {
-            sheet.open(onResult)
-        }
-        // Apple's button can't change its colors once made, so a new look makes a new button.
-        .id(colorScheme)
-        // Apple's words grow with the button, so very large text stops it at a sensible size.
-        .frame(height: min(height, 80))
-        // Apple's button has no turned-off look of its own.
-        .opacity(isEnabled ? 1 : 0.4)
+        // A hidden paper button label sets the size, so the height follows the text size like the
+        // app's other buttons. Apple's words are as long as "Continue as guest", so they wrap at the same size.
+        Text(AppleButtonWords.continueWithApple)
+            .textStyle(.button)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: AppleButtonWords.labelHeight)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .hidden()
+            .overlay {
+                AppleIDButton(isDark: colorScheme == .dark) {
+                    sheet.open(onResult)
+                }
+                // Apple's button can't change its colors once made, so a new look makes a new button.
+                .id(colorScheme)
+            }
+            // Apple's button has no turned-off look of its own.
+            .opacity(isEnabled ? 1 : 0.4)
     }
+}
+
+nonisolated enum AppleButtonWords {
+    /// What Apple's `.continue` button says. Only sizes the button: Apple draws its own words.
+    static let continueWithApple = "Continue with Apple"
+    /// The label height of a full-width paper button: 34 pt, plus 8 pt above and below makes 50 pt.
+    static let labelHeight: CGFloat = 34
 }
 
 /// UIKit's Apple button, with square corners.
@@ -95,7 +111,7 @@ private struct AppleIDButton: UIViewRepresentable {
     let action: () -> Void
 
     func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {
-        let button = ASAuthorizationAppleIDButton(authorizationButtonType: .signIn,
+        let button = ASAuthorizationAppleIDButton(authorizationButtonType: .continue,
                                                   authorizationButtonStyle: isDark ? .white : .black)
         button.cornerRadius = 0
         button.addTarget(context.coordinator, action: #selector(Coordinator.tapped), for: .touchUpInside)

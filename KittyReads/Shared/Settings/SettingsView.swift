@@ -308,7 +308,7 @@ private struct AccountPart: View {
                 if model.isLinking {
                     // Apple's button can't say what is happening, so a paper button of the same size does.
                     Button {} label: {
-                        Text(SettingsWords.signingIn).frame(maxWidth: .infinity, minHeight: 40)
+                        Text(SettingsWords.signingIn).frame(maxWidth: .infinity, minHeight: AppleButtonWords.labelHeight)
                     }
                     .buttonStyle(.paper(.normal))
                     .paperLoading(true)
