@@ -8,3 +8,7 @@
 
 SUPABASE_URL = https:/$()/wichexjndbocigyurbpd.supabase.co
 SUPABASE_PUBLISHABLE_KEY = sb_publishable_yNdKww1JyAxM9hwapepzNw_5VwQLIT8
+
+// Sign in with Apple (ticket 11.7). Set here, not in project.pbxproj, so the
+// team ID in each person's own project file never has to change for it.
+CODE_SIGN_ENTITLEMENTS = Config/KittyReads.entitlements

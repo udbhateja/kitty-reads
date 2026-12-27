@@ -6,10 +6,10 @@ struct LoginGate<Content: View>: View {
     @State private var network: NetworkMonitor
     private let content: Content
 
-    init(auth: any AuthService, @ViewBuilder content: () -> Content) {
+    init(auth: any AuthService, profile: any ProfileService, @ViewBuilder content: () -> Content) {
         let network = NetworkMonitor()
         _network = State(initialValue: network)
-        _model = State(initialValue: LoginModel(auth: auth, network: network))
+        _model = State(initialValue: LoginModel(auth: auth, profile: profile, network: network))
         self.content = content()
     }
 
@@ -18,7 +18,7 @@ struct LoginGate<Content: View>: View {
             switch model.phase {
             case .checking:
                 Color.page.ignoresSafeArea()
-            case .typing, .saving, .failed:
+            case .choosing, .signingInWithApple, .typing, .saving, .failed:
                 LoginView(model: model)
                     .task { await network.watch() }
             case .signedIn:

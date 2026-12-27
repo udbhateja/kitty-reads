@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// What Settings shows (DESIGN.md, section 5, "Settings"): my name, my membership,
-/// "Become a member", "Restore" and "Sign out".
+/// "Become a member", "Restore", my account with "Sign in with Apple" for a guest (ticket 11.7), and "Sign out".
 @MainActor
 @Observable
 final class SettingsModel {
@@ -20,6 +20,8 @@ final class SettingsModel {
         case nameNotLoaded
         /// "That didn't work." with "Try again": the phone is still signed in.
         case signOutFailed
+        /// "That didn't work.": Apple sign-in didn't link, or the switch didn't happen.
+        case appleFailed
     }
 
     /// The name my club sees. Nil until it is known.
@@ -39,6 +41,13 @@ final class SettingsModel {
     /// The sign-out message is open.
     private(set) var asksToSignOut = false
     private(set) var isSigningOut = false
+    /// Guest or Apple. Nil until it is known.
+    private(set) var signInKind: SignInKind?
+    /// Apple said yes, and the server is linking, or switching.
+    private(set) var isLinking = false
+    /// The switch message is open: this Apple Account already has its own user.
+    var asksToSwitch: Bool { pendingSwitch != nil }
+    private var pendingSwitch: AppleCredential?
 
     let membership: Membership
     private let profile: any ProfileService
@@ -73,6 +82,8 @@ final class SettingsModel {
         isOffline ? .offline : problem
     }
 
+    var isGuest: Bool { signInKind == .guest }
+
     var plan: MemberPlan? { membership.plan }
 
     /// "Free", "Annual Member" or "Lifetime Member".
@@ -92,7 +103,7 @@ final class SettingsModel {
         }
     }
 
-    var canChange: Bool { !isOffline && !isEditing && !isRestoring }
+    var canChange: Bool { !isOffline && !isEditing && !isRestoring && !isLinking }
 
     /// "Manage" shows only for Annual: Apple's own screen can cancel it.
     var showsManage: Bool { plan == .annual }
@@ -103,10 +114,18 @@ final class SettingsModel {
     /// With no internet it still opens the paywall, which says so itself.
     var canJoin: Bool { !isRestoring }
 
-    var canRestore: Bool { !isOffline && !isRestoring && !isSaving && !isSigningOut }
+    var canRestore: Bool { !isOffline && !isRestoring && !isSaving && !isSigningOut && !isLinking }
 
     /// Works with no internet too: then it signs out on the phone only.
-    var canSignOut: Bool { !isRestoring && !isSaving && !isSigningOut }
+    var canSignOut: Bool { !isRestoring && !isSaving && !isSigningOut && !isLinking }
+
+    /// Apple's button, for a guest: needs internet and nothing else going on.
+    var canLinkApple: Bool { isGuest && !isOffline && !isRestoring && !isSaving && !isSigningOut && !isLinking }
+
+    /// The sign-out message's words: a guest can't sign back in, an Apple user can.
+    var signOutText: String {
+        signInKind == .apple ? SettingsWords.signOutTextApple : SettingsWords.signOutTextGuest
+    }
 
     /// "Save" needs a name that isn't only spaces, and internet.
     var canSave: Bool { !GuestName.trimmed(draft).isEmpty && !isOffline && !isSaving }
@@ -127,6 +146,11 @@ final class SettingsModel {
             // With a saved name the screen still works, so say nothing.
             if name == nil { problem = .nameNotLoaded }
         }
+    }
+
+    /// When Settings opens: guest or Apple.
+    func loadSignInKind() async {
+        signInKind = await signOut.auth.signInKind()
     }
 
     /// When Settings opens, when the plan changes and after Apple's own screen closes.
@@ -223,6 +247,57 @@ final class SettingsModel {
         }
     }
 
+    /// A guest's "Sign in with Apple": Apple's sheet closed. Links Apple to this guest, so the name and clubs stay.
+    /// If this Apple Account already has its own user, the switch message opens.
+    func appleSheetEnded(_ result: AppleSheetResult) async {
+        guard canLinkApple else { return }
+        isEditing = false
+        clearProblem()
+        let credential: AppleCredential
+        switch result {
+        case .cancelled: return
+        case .failed:
+            problem = .appleFailed
+            return
+        case .credential(let given): credential = given
+        }
+        isLinking = true
+        defer { isLinking = false }
+        do {
+            try await signOut.auth.linkApple(credential)
+            signInKind = .apple
+        } catch AppleSignInError.accountTaken {
+            pendingSwitch = credential
+        } catch is CancellationError {
+            // Settings closed.
+        } catch {
+            problem = .appleFailed
+        }
+    }
+
+    /// "Cancel", or a tap outside the switch message. The guest stays.
+    func cancelSwitch() {
+        pendingSwitch = nil
+    }
+
+    /// The switch message's "Switch": signs in to the Apple Account's own user. The guest is gone for good.
+    func confirmSwitch() async {
+        guard let credential = pendingSwitch else { return }
+        pendingSwitch = nil
+        isLinking = true
+        defer { isLinking = false }
+        do {
+            try await signOut.switchToApple(credential)
+        } catch {
+            // Still the guest, with nothing deleted.
+            problem = .appleFailed
+            return
+        }
+        signInKind = .apple
+        name = nil
+        await loadName()
+    }
+
     /// "Become a member".
     func openPaywall() {
         guard showsJoin, canJoin else { return }
@@ -262,7 +337,16 @@ nonisolated enum SettingsWords {
     static let loadingName = "Loading your name"
     static let signOut = "Sign out"
     static let signOutTitle = "Sign out?"
-    static let signOutText = "You're a guest, so you can't sign back in to this account. Your clubs, chats and recaps go with it."
+    static let signOutTextGuest = "You're a guest, so you can't sign back in. You'll lose access to your clubs, chats and recaps. You can rejoin a club with its invite code, as a new member."
+    static let signOutTextApple = "Your clubs and club chats stay saved. Sign back in with Apple to see them again. Chats with AI members on this phone are deleted."
+    static let account = "Account"
+    static let guest = "Guest"
+    static let signedInWithApple = "Signed in with Apple"
+    static let appleKeepsClubs = "Sign in with Apple to keep your clubs on a new phone."
+    static let signingIn = "Signing in…"
+    static let switchTitle = "Switch accounts?"
+    static let switchText = "This Apple Account already has its own clubs. You're a guest, so if you switch, you can't come back. You'll lose access to this guest's clubs, chats and recaps."
+    static let switchButton = "Switch"
 
     /// "Renews on 25 Dec 2027" or "Ends on 25 Dec 2027".
     static func term(_ renewal: Renewal, locale: Locale) -> String {

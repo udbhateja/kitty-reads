@@ -1,6 +1,7 @@
 import Foundation
 
-/// "Sign out" in Settings (ticket 11.7.1). Signs out, then clears what this guest left on the phone.
+/// "Sign out" in Settings (ticket 11.7.1). Signs out, then clears what this user left on the phone.
+/// An Apple user gets their clubs back from the server when they sign in again (ticket 11.7).
 /// Login then shows by itself, as on a fresh install: `LoginGate` follows the user.
 ///
 /// The order matters. Supabase forgets the session on the phone first, then tells the server.
@@ -30,6 +31,20 @@ struct SignOut {
             // belong to the old guest, whom no new guest can reach, so they can't show again.
         }
         return true
+    }
+
+    /// Ticket 11.7: a guest's Apple Account already has its own user. Signs in to that user,
+    /// which drops the guest for good, then clears the guest's clubs, chats and recordings
+    /// on the phone, and loads the Apple user's clubs from the server.
+    /// - Throws: when the Apple sign-in failed. Then the guest is still signed in and nothing was deleted.
+    func switchToApple(_ credential: AppleCredential) async throws {
+        _ = try await auth.signInWithApple(credential)
+        do {
+            try await cleanup.run()
+        } catch {
+            // As in `run()`: the clubs are gone, and the old guest can't be reached again.
+        }
+        await cleanup.clubs.load()
     }
 }
 

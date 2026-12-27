@@ -13,7 +13,21 @@ protocol AuthService: Sendable {
     /// Guest login: Supabase makes a user with no email or password.
     /// The database makes the profile from `name`.
     func signInAsGuest(name: String) async throws -> UUID
+    /// Sign in with Apple (ticket 11.7). The first time makes a new user, after that it is
+    /// the same user as before, so the name and clubs come back. The database makes the profile.
+    func signInWithApple(_ credential: AppleCredential) async throws -> UUID
+    /// Links Apple to the signed-in guest. The user stays the same, so the name, clubs and chats stay.
+    /// Throws `AppleSignInError.accountTaken` when this Apple Account already has its own user.
+    func linkApple(_ credential: AppleCredential) async throws
+    /// How the signed-in user signed in, or nil when there is none.
+    func signInKind() async -> SignInKind?
     func signOut() async throws
+}
+
+/// A guest can never sign back in. An Apple user can, on any phone.
+nonisolated enum SignInKind: Sendable, Equatable {
+    case guest
+    case apple
 }
 
 protocol EdgeFunctionService: Sendable {

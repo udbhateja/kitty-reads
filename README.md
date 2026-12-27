@@ -18,13 +18,13 @@ You need a Mac with Xcode (we use Xcode 27.2). The app runs on iPhone with iOS 2
 2. Open `KittyReads.xcodeproj` and wait for the Swift packages to download.
 3. Pick an iPhone simulator and press Run (⌘R).
 
-The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig). They are public values. To run on your own iPhone, pick your team in Signing & Capabilities first.
+The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig). They are public values. To run on your own iPhone, pick your team in Signing & Capabilities first. Sign in with Apple needs a paid Apple Developer team: with a free team, delete the `CODE_SIGN_ENTITLEMENTS` line in `Config/App.xcconfig` and use guest login.
 
 **Buying is free.** Go to Settings (the gear on Home) and tap **Become a member**. The app uses a StoreKit test file, [`Config/KittyReads.storekit`](Config/KittyReads.storekit), so there are no real payments. Start the app with ⌘R from Xcode: if you open it again from the Home Screen, prices may not load.
 
 ## Try it in 2 minutes
 
-1. Type a name and tap **Continue**.
+1. Tap **Continue as guest**, type a name and tap **Continue**.
 2. Tap **Find a book** and search for `Hound of the Baskervilles`. Tap **Download** on the first result, then **Read**.
 3. Tap **Ask**, then the keyboard button. Ask `Dr. Mortimer ki stick par kya likha tha?` Margo answers in Hindi and shows the line from Chapter 1.
 4. Now ask `Who is the killer?` Margo won't say: later chapters are still closed.
@@ -32,7 +32,7 @@ The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig).
 
 ## What works today
 
-- **Guest login:** type a name. No email or password.
+- **Sign in with Apple:** one tap, and your clubs and club chat come back on a new phone. Or **continue as a guest**: type a name, no email or password.
 - **Books:** search Project Gutenberg, download a free classic and read it on your phone.
 - **Your own books:** import an EPUB or PDF from Files. The AI is off for PDFs.
 - **AI members:** Margo, Quill and Paige answer from the chapters you have reached. Ask from the reader, or select a line.

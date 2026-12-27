@@ -19,9 +19,15 @@ actor FakeBackend: Backend {
     /// The name the last guest login sent.
     private(set) var guestName: String?
     private var signInError: AppError?
+    private var kind: SignInKind?
+    /// Apple Accounts that already have a user here, by their token, so the same one comes back.
+    private var appleUsers: [String: UUID] = [:]
+    /// What the last Apple sign-in or link sent.
+    private(set) var appleCredentials: [AppleCredential] = []
 
-    init(signedIn: Bool = true) {
+    init(signedIn: Bool = true, kind: SignInKind = .guest) {
         userID = signedIn ? UUID() : nil
+        self.kind = signedIn ? kind : nil
     }
 
     /// Queue replies for a function. Each call takes the next one;
@@ -43,7 +49,7 @@ actor FakeBackend: Backend {
         return users
     }
 
-    /// Makes the next guest logins fail with `error`. Nil works again.
+    /// Makes the next guest logins, Apple sign-ins and links fail with `error`. Nil works again.
     func setSignInError(_ error: AppError?) {
         signInError = error
     }
@@ -52,11 +58,41 @@ actor FakeBackend: Backend {
         if let signInError { throw signInError }
         guestName = name
         let id = UUID()
+        kind = .guest
         userID = id
         return id
     }
 
-    func signOut() async throws { userID = nil }
+    /// Gives this Apple token a user of its own already, as if it signed in on another phone.
+    func addAppleUser(token: String, id: UUID = UUID()) {
+        appleUsers[token] = id
+    }
+
+    func signInWithApple(_ credential: AppleCredential) async throws -> UUID {
+        if let signInError { throw signInError }
+        appleCredentials.append(credential)
+        let id = appleUsers[credential.idToken] ?? UUID()
+        appleUsers[credential.idToken] = id
+        kind = .apple
+        userID = id
+        return id
+    }
+
+    func linkApple(_ credential: AppleCredential) async throws {
+        if let signInError { throw signInError }
+        guard let userID else { throw AppError.notSignedIn }
+        if let owner = appleUsers[credential.idToken], owner != userID { throw AppleSignInError.accountTaken }
+        appleCredentials.append(credential)
+        appleUsers[credential.idToken] = userID
+        kind = .apple
+    }
+
+    func signInKind() async -> SignInKind? { userID == nil ? nil : kind }
+
+    func signOut() async throws {
+        kind = nil
+        userID = nil
+    }
 
     func call<Body: Encodable & Sendable, Reply: CheckedReply>(
         _ function: String,

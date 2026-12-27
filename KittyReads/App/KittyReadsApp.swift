@@ -10,12 +10,12 @@ struct KittyReadsApp: App {
             } else if HomeDemo.skipsLogin {
                 RootView()
             } else {
-                LoginGate(auth: SupabaseBackend.app) {
+                LoginGate(auth: SupabaseBackend.app, profile: AppProfile.make()) {
                     RootView()
                 }
             }
             #else
-            LoginGate(auth: SupabaseBackend.app) {
+            LoginGate(auth: SupabaseBackend.app, profile: AppProfile.make()) {
                 RootView()
             }
             #endif

@@ -1,7 +1,7 @@
 import StoreKit
 import SwiftUI
 
-/// Settings: my name, my membership, Restore, Sign out, Terms and Privacy.
+/// Settings: my name, my membership, Restore, my account, Sign out, Terms and Privacy.
 /// It opens from the settings icon on Home (DESIGN.md, section 5, "Settings").
 struct SettingsView: View {
     @State private var model: SettingsModel
@@ -29,6 +29,10 @@ struct SettingsView: View {
                     NamePart(model: model)
                     MembershipPart(model: model, onManage: { isManaging = true })
                         .padding(.top, 28)
+                    if model.signInKind != nil {
+                        AccountPart(model: model)
+                            .padding(.top, 28)
+                    }
                     SignOutButton(model: model, onTap: askToSignOut)
                         .padding(.top, 28)
                 }
@@ -53,6 +57,7 @@ struct SettingsView: View {
         .background(Color.page)
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.loadName() }
+        .task { await model.loadSignInKind() }
         // Runs again when the plan changes and when Apple's own screen closes.
         .task(id: RenewalKey(plan: model.plan, isManaging: isManaging)) {
             if !isManaging { await model.loadRenewal() }
@@ -74,11 +79,21 @@ struct SettingsView: View {
             if model.asksToSignOut {
                 PaperMessage(
                     title: SettingsWords.signOutTitle,
-                    text: SettingsWords.signOutText,
+                    text: model.signOutText,
                     mainButton: SettingsWords.signOut,
                     otherButton: SettingsWords.cancel,
                     onMain: confirmSignOut,
                     onOther: cancelSignOut
+                )
+                .transition(.move(edge: .bottom))
+            } else if model.asksToSwitch {
+                PaperMessage(
+                    title: SettingsWords.switchTitle,
+                    text: SettingsWords.switchText,
+                    mainButton: SettingsWords.switchButton,
+                    otherButton: SettingsWords.cancel,
+                    onMain: confirmSwitch,
+                    onOther: cancelSwitch
                 )
                 .transition(.move(edge: .bottom))
             }
@@ -99,6 +114,14 @@ struct SettingsView: View {
 
     private func confirmSignOut() {
         Task { await model.confirmSignOut() }
+    }
+
+    private func cancelSwitch() {
+        withMotion(Motion.removeMessage, reduceMotion: reduceMotion) { model.cancelSwitch() }
+    }
+
+    private func confirmSwitch() {
+        Task { await model.confirmSwitch() }
     }
 
     private struct RenewalKey: Equatable {
@@ -131,6 +154,9 @@ private struct SettingsNote: View {
         case .signOutFailed:
             NoteStrip(icon: "exclamationmark.triangle.fill", text: Self.words(for: note),
                       buttonTitle: SettingsWords.tryAgain) { await model.confirmSignOut() }
+        case .appleFailed:
+            // No button: Apple's button is the way to try again.
+            NoteStrip(icon: "exclamationmark.triangle.fill", text: Self.words(for: note))
         }
     }
 
@@ -139,7 +165,7 @@ private struct SettingsNote: View {
         case .offline: SettingsWords.offline
         case .nothingToRestore: MembershipWords.nothingToRestore
         case .restoreFailed: MembershipWords.didntGoThrough
-        case .nameNotSaved, .nameNotLoaded, .signOutFailed: SettingsWords.didntWork
+        case .nameNotSaved, .nameNotLoaded, .signOutFailed, .appleFailed: SettingsWords.didntWork
         }
     }
 }
@@ -258,6 +284,44 @@ private struct MembershipPart: View {
         bottomRight: CGSize(width: 3, height: 0),
         bottomLeft: CGSize(width: 0, height: 3)
     )
+}
+
+/// "Account" (ticket 11.7). A guest gets "Guest", a line on what Apple gives, and Apple's own button.
+/// An Apple user gets "Signed in with Apple", and nothing to tap.
+private struct AccountPart: View {
+    let model: SettingsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSectionName(text: SettingsWords.account)
+            Text(model.isGuest ? SettingsWords.guest : SettingsWords.signedInWithApple)
+                .textStyle(.greeting)
+                .foregroundStyle(Color.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: Size.buttonHeight, alignment: .leading)
+            if model.isGuest {
+                Text(SettingsWords.appleKeepsClubs)
+                    .textStyle(.hint)
+                    .foregroundStyle(Color.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 18)
+                if model.isLinking {
+                    // Apple's button can't say what is happening, so a paper button of the same size does.
+                    Button {} label: {
+                        Text(SettingsWords.signingIn).frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .buttonStyle(.paper(.normal))
+                    .paperLoading(true)
+                } else {
+                    AppleButton { result in
+                        Task { await model.appleSheetEnded(result) }
+                    }
+                    .disabled(!model.canLinkApple)
+                }
+            }
+        }
+        .padding(.horizontal, Spacing.screenEdge)
+    }
 }
 
 /// "Sign out": full width, outlined, 50 pt high. It opens the sign-out message.

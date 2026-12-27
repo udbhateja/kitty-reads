@@ -153,7 +153,7 @@ struct SignOutButtonTests {
 
     /// Login, following the same user as the app does.
     private func login(_ auth: any AuthService) async throws -> (LoginModel, Task<Void, Never>) {
-        let login = LoginModel(auth: auth, network: FakeNetworkStatus(isOnline: true))
+        let login = LoginModel(auth: auth, profile: FakeProfileService(), network: FakeNetworkStatus(isOnline: true))
         let following = Task { await login.followUser() }
         try await waitUntil { login.phase == .signedIn }
         return (login, following)
@@ -179,7 +179,7 @@ struct SignOutButtonTests {
         #expect(!phone.hasChats)
         #expect(!phone.hasName)
         #expect(model.note == nil)
-        try await waitUntil { login.phase == .typing }
+        try await waitUntil { login.phase == .choosing }
         #expect(login.name.isEmpty)
     }
 
@@ -219,7 +219,7 @@ struct SignOutButtonTests {
         await model.confirmSignOut()
         #expect(model.note == nil)
         #expect(!phone.hasClubs && !phone.hasRecordings && !phone.hasChats)
-        try await waitUntil { login.phase == .typing }
+        try await waitUntil { login.phase == .choosing }
     }
 
     @Test func withNoInternetItStillSignsOutOnThePhone() async throws {
@@ -235,7 +235,7 @@ struct SignOutButtonTests {
 
         #expect(model.note == .offline)
         #expect(!phone.hasClubs && !phone.hasRecordings && !phone.hasChats && !phone.hasName)
-        try await waitUntil { login.phase == .typing }
+        try await waitUntil { login.phase == .choosing }
     }
 
     @Test func signOutWaitsWhileRestoring() async throws {
@@ -307,6 +307,16 @@ private final class SignOutAuth: AuthService {
         userID = id
         return id
     }
+
+    func signInWithApple(_ credential: AppleCredential) async throws -> UUID {
+        let id = UUID()
+        userID = id
+        return id
+    }
+
+    func linkApple(_ credential: AppleCredential) async throws {}
+
+    func signInKind() async -> SignInKind? { userID == nil ? nil : .guest }
 
     func signOut() async throws {
         signOuts += 1

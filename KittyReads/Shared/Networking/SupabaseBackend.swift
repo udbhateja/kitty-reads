@@ -58,6 +58,37 @@ final class SupabaseBackend: Backend {
         }
     }
 
+    func signInWithApple(_ credential: AppleCredential) async throws -> UUID {
+        do {
+            let session = try await client.auth.signInWithIdToken(credentials: Self.openID(credential))
+            return session.user.id
+        } catch {
+            throw AppError.from(error)
+        }
+    }
+
+    func linkApple(_ credential: AppleCredential) async throws {
+        do {
+            // Needs "Allow manual linking" on in the Supabase dashboard.
+            try await client.auth.linkIdentityWithIdToken(credentials: Self.openID(credential))
+        } catch let error as AuthError where error.errorCode == .identityAlreadyExists {
+            throw AppleSignInError.accountTaken
+        } catch {
+            throw AppError.from(error)
+        }
+    }
+
+    func signInKind() async -> SignInKind? {
+        guard let user = client.auth.currentUser else { return nil }
+        // Apple is the only way in that isn't a guest.
+        return user.isAnonymous ? .guest : .apple
+    }
+
+    /// Supabase checks the token with Apple, and the nonce against the one hashed into it.
+    nonisolated static func openID(_ credential: AppleCredential) -> OpenIDConnectCredentials {
+        OpenIDConnectCredentials(provider: .apple, idToken: credential.idToken, nonce: credential.rawNonce)
+    }
+
     func signOut() async throws {
         do {
             try await client.auth.signOut()

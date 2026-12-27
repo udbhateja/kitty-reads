@@ -8,10 +8,11 @@ struct LoginTests {
     private let backend = FakeBackend(signedIn: false)
     private let network = FakeNetworkStatus()
 
-    /// Login, after it has found no user on the phone.
+    /// Login's guest name step, after it has found no user on the phone.
     private func login() async -> LoginModel {
-        let model = LoginModel(auth: backend, network: network)
+        let model = LoginModel(auth: backend, profile: FakeProfileService(), network: network)
         model.userChanged(to: nil)
+        model.chooseGuest()
         return model
     }
 
@@ -23,7 +24,7 @@ struct LoginTests {
 
     @Test(.timeLimit(.minutes(1)))
     func aPhoneWithAUserGoesStraightIn() async throws {
-        let model = LoginModel(auth: FakeBackend(signedIn: true), network: network)
+        let model = LoginModel(auth: FakeBackend(signedIn: true), profile: FakeProfileService(), network: network)
         let following = Task { await model.followUser() }
         defer { following.cancel() }
         try await wait(for: .signedIn, in: model)
@@ -31,23 +32,24 @@ struct LoginTests {
 
     @Test(.timeLimit(.minutes(1)))
     func aPhoneWithNoUserShowsLogin() async throws {
-        let model = LoginModel(auth: backend, network: network)
+        let model = LoginModel(auth: backend, profile: FakeProfileService(), network: network)
         let following = Task { await model.followUser() }
         defer { following.cancel() }
-        try await wait(for: .typing, in: model)
+        try await wait(for: .choosing, in: model)
     }
 
     @Test(.timeLimit(.minutes(1)))
     func aSessionThatEndsBringsLoginBack() async throws {
         let server = FakeBackend(signedIn: true)
-        let model = LoginModel(auth: server, network: network)
+        let model = LoginModel(auth: server, profile: FakeProfileService(), network: network)
         let following = Task { await model.followUser() }
         defer { following.cancel() }
         try await wait(for: .signedIn, in: model)
 
         try await server.signOut()
-        try await wait(for: .typing, in: model)
+        try await wait(for: .choosing, in: model)
 
+        model.chooseGuest()
         model.name = "Neha"
         await model.submit()
         #expect(model.phase == .signedIn)
@@ -80,10 +82,11 @@ struct LoginTests {
     @Test(.timeLimit(.minutes(1)))
     func aCallRefusedForAnEndedSessionBringsLoginBack() async throws {
         let server = try standInServer()
-        let model = LoginModel(auth: server, network: network)
+        let model = LoginModel(auth: server, profile: FakeProfileService(), network: network)
         let following = Task { await model.followUser() }
         defer { following.cancel() }
-        try await wait(for: .typing, in: model)
+        try await wait(for: .choosing, in: model)
+        model.chooseGuest()
         model.name = "Neha"
         await model.submit()
         #expect(model.phase == .signedIn)
@@ -91,7 +94,7 @@ struct LoginTests {
         await #expect(throws: AppError.notSignedIn) {
             _ = try await server.call("any", body: ["a": "b"], as: NoReply.self)
         }
-        try await wait(for: .typing, in: model)
+        try await wait(for: .choosing, in: model)
         #expect(await server.currentUserID() == nil)
     }
 
@@ -159,8 +162,9 @@ struct LoginTests {
 
     @Test func aSecondTapWhileSavingDoesNothing() async {
         let auth = HeldAuth()
-        let model = LoginModel(auth: auth, network: network)
+        let model = LoginModel(auth: auth, profile: FakeProfileService(), network: network)
         model.userChanged(to: nil)
+        model.chooseGuest()
         model.name = "Neha"
 
         let first = Task { await model.submit() }
@@ -206,6 +210,9 @@ private final class HeldAuth: AuthService {
         return UUID()
     }
 
+    func signInWithApple(_ credential: AppleCredential) async throws -> UUID { UUID() }
+    func linkApple(_ credential: AppleCredential) async throws {}
+    func signInKind() async -> SignInKind? { nil }
     func signOut() async throws {}
 
     func finish() {

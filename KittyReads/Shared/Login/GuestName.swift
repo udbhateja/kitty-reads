@@ -5,6 +5,10 @@ nonisolated enum GuestName {
     /// The database keeps at most this many characters of a name.
     static let limit = 40
 
+    /// The name the database gives a user who came with none, such as a new Apple account.
+    /// It must match `private.handle_new_user()` in the first migration.
+    static let serverDefault = "Reader"
+
     /// Cuts the name to what the database keeps. It counts code points, and a letter is never cut in half.
     static func cut(_ name: String) -> String {
         var cut = name
