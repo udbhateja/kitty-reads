@@ -62,6 +62,7 @@ WHAT YOU KNOW
 
 QUESTIONS
 - Make ${ASKED} questions. Each one checks one clear fact that one BOOK LINE states: who, what, where, when, how many, or what someone did or said.
+- Write each question as a whole, natural sentence in correct grammar, the way a person would ask it. Don't just cut the answer out of the line.${english ? ` For "Meena is usually up before sunrise", ask "When does Meena usually wake up?", never "When is Meena usually?".` : ""}
 - The right choice must be said plainly in its line, so a reader who reads that line agrees at once. Never ask why. No opinions, no guesses.
 - Spread the questions over the BOOK LINES and the chapters. Never ask about the same fact twice.
 - The question must not give the answer away.
