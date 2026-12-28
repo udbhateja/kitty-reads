@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The chapter list, full screen (DESIGN.md, Reader, Chapter list).
 ///
-/// Read chapters show their names, or "Chapter 6" with the book's own heading under it
-/// when there is no name. The current one is a `blueButton` row.
+/// Read chapters show their names, or the book's own heading when there is no name.
+/// The current one is a `blueButton` row.
 /// Later chapters show a `track` paper bar instead of the name, because some
 /// names give the story away. Tapping a later chapter opens the skip message.
 ///
@@ -188,23 +188,12 @@ private struct ChapterListRow: View {
                         // Never wider than the row, also with very large text.
                         .frame(maxWidth: Self.hiddenWidths[(row.number - 1) % Self.hiddenWidths.count] * barScale)
                         .frame(height: 18 * barScale)
-                } else if let name = row.name {
+                } else if let name = row.name ?? row.heading {
                     Text(name)
                         .textStyle(.suggestion)
                         .foregroundStyle(row.state == .current ? Color.onColor : Color.ink)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                } else if let heading = row.heading {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Chapter \(row.number)")
-                            .textStyle(.suggestion)
-                            .foregroundStyle(row.state == .current ? Color.onColor : Color.ink)
-                        Text(heading)
-                            .textStyle(.hint)
-                            .foregroundStyle(row.state == .current ? Color.onColor : Color.inkSoft)
-                    }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }

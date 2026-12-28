@@ -10,7 +10,7 @@ nonisolated struct ChapterRow: Identifiable, Sendable, Equatable {
     /// nil for a later chapter, and for a chapter with no name.
     let name: String?
     /// The book's own heading, like "CHAPTER VI.", only for a reached chapter with no name
-    /// (ticket 3.7.1). The row then shows "Chapter 6" with this under it.
+    /// (ticket 3.7.1). The row shows it where a name would sit.
     var heading: String? = nil
 
     var id: Int { number }
