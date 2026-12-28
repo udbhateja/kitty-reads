@@ -14,11 +14,19 @@ import Foundation
 ///   read in `reached`. The AI member goes no further. nil for other chapters.
 ///
 /// Chapters are numbered from 1.
+///
+/// Ticket 3.7: `listedOpen` and `listedReached` count the chapters as the book itself does
+/// (`BookChapters.listed`), only for the chapter list, the header and Home. Everything else
+/// counts `BookChapters.chapters`. nil in progress saved before.
 nonisolated struct ChapterProgress: Codable, Sendable, Equatable {
     private(set) var reached: Int
     private(set) var open: Int
     private(set) var finished: Int
     private(set) var spot: Spot?
+    /// The listed chapter on screen.
+    private(set) var listedOpen: Int?
+    /// The furthest listed chapter the reader has had on screen. It only goes up.
+    private(set) var listedReached: Int?
 
     /// The last paragraphs the reader has read at one place.
     nonisolated struct Spot: Codable, Sendable, Equatable {
@@ -34,11 +42,43 @@ nonisolated struct ChapterProgress: Codable, Sendable, Equatable {
     }
 
     /// A new book starts on Chapter 1, with nothing finished.
-    init(reached: Int = 1, open: Int = 1, finished: Int = 0, spot: Spot? = nil) {
+    init(reached: Int = 1, open: Int = 1, finished: Int = 0, spot: Spot? = nil,
+         listedOpen: Int? = nil, listedReached: Int? = nil) {
         self.reached = max(1, reached, open)
         self.open = max(1, open)
         self.finished = min(max(finished, self.reached - 1, 0), self.reached)
         self.spot = spot
+        self.listedOpen = listedOpen.map { max(1, $0) }
+        self.listedReached = listedReached.map { max(1, $0, self.listedOpen ?? 1) }
+    }
+
+    /// Listed chapter `listed` is on screen.
+    /// - Returns: true when that changed anything, so the caller can save it.
+    @discardableResult
+    mutating func show(listed: Int) -> Bool {
+        let before = self
+        listedOpen = max(1, listed)
+        listedReached = max(listedReached ?? 1, listedOpen ?? 1)
+        return self != before
+    }
+
+    /// A guess at the listed chapter on screen, before the page has said which it is.
+    /// It moves `listedOpen` only, and never past `listedReached` or `floor`: a guess must
+    /// never show a later chapter's name, because `listedReached` only goes up.
+    /// - Parameter floor: a listed chapter reached anyway, like the first one in the file on screen.
+    /// - Returns: true when that changed anything, so the caller can save it.
+    @discardableResult
+    mutating func guess(listed: Int, floor: Int) -> Bool {
+        let before = self
+        listedOpen = min(max(1, listed), max(listedReached ?? 1, floor, 1))
+        return self != before
+    }
+
+    /// The book's chapters were counted again, like when the AI's answer came (ticket 3.7):
+    /// the listed numbers saved before mean other chapters now.
+    mutating func forgetListed() {
+        listedOpen = nil
+        listedReached = nil
     }
 
     /// Moves to another chapter. Opening a later chapter is never blocked;
@@ -89,7 +129,9 @@ nonisolated struct ChapterProgress: Codable, Sendable, Equatable {
             reached: try container.decode(Int.self, forKey: .reached),
             open: try container.decode(Int.self, forKey: .open),
             finished: try container.decodeIfPresent(Int.self, forKey: .finished) ?? 0,
-            spot: try container.decodeIfPresent(Spot.self, forKey: .spot)
+            spot: try container.decodeIfPresent(Spot.self, forKey: .spot),
+            listedOpen: try container.decodeIfPresent(Int.self, forKey: .listedOpen),
+            listedReached: try container.decodeIfPresent(Int.self, forKey: .listedReached)
         )
     }
 }

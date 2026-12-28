@@ -12,7 +12,7 @@ nonisolated struct BookDetails: Codable, Sendable, Equatable {
     var rules: Int? = currentRules
 
     /// Goes up when `BookChapters` starts counting differently.
-    static let currentRules = 2
+    static let currentRules = 4
 }
 
 /// Reads a book file's details and its cover picture, as PNG data.
@@ -61,6 +61,10 @@ final class PhoneBookShelf: BookShelf {
     private let reader: any BookDetailsReader
     private let places: ReadingPlaceStore
     private let chapterStore: ChapterProgressStore
+    /// Asks the AI for chapters the rules weren't sure of. nil: never.
+    private let finder: ChapterFinder?
+    /// Books the AI was asked about since the app started, so each is asked at most once a launch.
+    private static var asked: Set<String> = []
 
     private static let log = Logger(subsystem: "app.kittyreads.bookclub", category: "Home")
 
@@ -69,8 +73,10 @@ final class PhoneBookShelf: BookShelf {
         detailsFolder: URL = URL.applicationSupportDirectory.appending(path: "Shelf", directoryHint: .isDirectory),
         reader: any BookDetailsReader = ReadiumBookDetailsReader(),
         places: ReadingPlaceStore = ReadingPlaceStore(),
-        chapterStore: ChapterProgressStore = ChapterProgressStore()
+        chapterStore: ChapterProgressStore = ChapterProgressStore(),
+        finder: ChapterFinder? = nil
     ) {
+        self.finder = finder.map { ChapterFinder(server: $0.server, plans: ChapterPlanStore(folder: detailsFolder)) }
         self.booksFolder = booksFolder
         self.detailsFolder = detailsFolder
         self.reader = reader
@@ -150,8 +156,10 @@ final class PhoneBookShelf: BookShelf {
         if let place = await place(id: id), chapters.chapter(at: place.href) == chapter {
             fraction = chapters.fraction(at: place.href, progression: place.progression ?? 0)
         }
-        book.chapter = chapter
-        book.chapterCount = chapters.count
+        // Home shows the chapter as the book counts it, like the reader's header (ticket 3.7).
+        let listedCount = chapters.listed.count
+        book.chapter = min(max(progress.listedOpen ?? chapters.listedReached(byChapter: chapter), 1), listedCount)
+        book.chapterCount = listedCount
         book.progress = chapters.bookProgress(chapter: chapter, fraction: fraction)
         return book
     }
@@ -184,6 +192,27 @@ final class PhoneBookShelf: BookShelf {
         }
     }
 
+    func findChapters() async -> Bool {
+        guard let finder else { return false }
+        var found = false
+        for id in (try? await bookIDs()) ?? [] where !Self.asked.contains(id) {
+            let plan = await finder.find(for: id)
+            if Task.isCancelled { return found } // Home went away: asked again when it comes back.
+            Self.asked.insert(id)
+            guard plan != nil else { continue }
+            found = true
+            do {
+                if var progress = try await chapterStore.progress(for: id) {
+                    progress.forgetListed()
+                    try await chapterStore.save(progress, for: id)
+                }
+            } catch {
+                Self.log.error("Listed chapter for \(id, privacy: .public) not reset: \(error)")
+            }
+        }
+        return found
+    }
+
     // MARK: Details
 
     private func detailsFile(_ id: String) -> URL {
@@ -203,11 +232,14 @@ final class PhoneBookShelf: BookShelf {
 
     /// The saved details, or nil when the book can't be read.
     private func details(id: String, file: URL) async -> BookDetails? {
-        // A missing or old saved copy, or a book got again since: read the book again.
+        // A missing or old saved copy, a book got again since, or new chapters from the
+        // AI since (ticket 3.7): read the book again.
+        let savedAt = modified(detailsFile(id)) ?? .distantPast
         if let data = try? Data(contentsOf: detailsFile(id)),
            let saved = try? JSONDecoder().decode(BookDetails.self, from: data),
            saved.rules == BookDetails.currentRules,
-           (modified(file) ?? .distantPast) <= (modified(detailsFile(id)) ?? .distantPast) {
+           (modified(file) ?? .distantPast) <= savedAt,
+           (ChapterPlanStore(folder: detailsFolder).saved(id) ?? .distantPast) <= savedAt {
             return saved
         }
 

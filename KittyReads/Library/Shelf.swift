@@ -53,9 +53,15 @@ protocol BookShelf {
 
     /// The IDs of the books on the phone, for the Free shelf limit.
     func bookIDs() async throws -> [String]
+
+    /// Asks the AI for the chapters of books whose contents the app's rules weren't sure of
+    /// (ticket 3.7). Returns true when a book got new chapters, so Home reads the shelf again.
+    func findChapters() async -> Bool
 }
 
 extension BookShelf {
+    func findChapters() async -> Bool { false }
+
     func bookIDs() async throws -> [String] {
         try await books().map(\.id)
     }

@@ -217,6 +217,12 @@ private struct ReadingScreen: View {
                         model.followsLink(to: href, ahead: ahead)
                     } turnsFreely: { href in
                         model.turnsFreely(to: href)
+                    } listedStarts: { href in
+                        // One start or none: the file alone says which chapter it is.
+                        let starts = book.chapters.listedStarts(in: href)
+                        return starts.count > 1 ? starts : []
+                    } onPassed: { href, passed in
+                        model.passedListed(passed, in: href)
                     }
                     .overlay(alignment: .bottom) {
                         NextChapterButton(model: model, scroll: scroll) { nextHeight = $0 }

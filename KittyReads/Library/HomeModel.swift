@@ -44,6 +44,8 @@ final class HomeModel {
         do {
             books = try await shelf.books()
             booksFailed = false
+            // A new book whose chapters the rules weren't sure of: the AI's answer shows when it comes.
+            if await shelf.findChapters() { books = try await shelf.books() }
         } catch is CancellationError {
             // Home went away. It loads again when it comes back.
         } catch {
