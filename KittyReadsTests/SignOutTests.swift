@@ -171,9 +171,9 @@ struct SignOutButtonTests {
         await model.confirmSignOut()
 
         #expect(!model.asksToSignOut)
-        #expect(await auth.signOuts == 1)
+        #expect(auth.signOuts == 1)
         // The server was asked first, while everything was still on the phone.
-        #expect(await auth.recordingsWereThereAtSignOut == true)
+        #expect(auth.recordingsWereThereAtSignOut == true)
         #expect(!phone.hasClubs && phone.clubs.clubs.isEmpty)
         #expect(!phone.hasRecordings)
         #expect(!phone.hasChats)
@@ -192,7 +192,7 @@ struct SignOutButtonTests {
         model.cancelSignOut()
 
         #expect(!model.asksToSignOut)
-        #expect(await auth.signOuts == 0)
+        #expect(auth.signOuts == 0)
         #expect(await auth.currentUserID() != nil)
         #expect(phone.hasClubs && phone.hasRecordings && phone.hasChats && phone.hasName)
         #expect(model.note == nil)
