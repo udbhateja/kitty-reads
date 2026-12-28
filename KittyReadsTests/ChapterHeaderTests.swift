@@ -115,6 +115,31 @@ struct ChapterRowTests {
         let noName = ChapterRow.rows(names: [""], progress: ChapterProgress())
         #expect(noName[0].voiceOverText == "Chapter 1")
     }
+
+    // Ticket 3.7.1: a reached chapter with no name shows the book's own heading.
+
+    @Test func aChapterWithNoNameShowsTheBooksHeading() {
+        let rows = ChapterRow.rows(names: ["", ""], headings: ["Chapter I.", "CHAPTER II."], current: 2, reached: 2)
+        #expect(rows.map(\.name) == [nil, nil])
+        #expect(rows.map(\.heading) == ["Chapter I.", "CHAPTER II."])
+        #expect(rows[0].voiceOverText == "Chapter 1, Chapter I.")
+        #expect(rows[1].voiceOverText == "Chapter 2, CHAPTER II.")
+    }
+
+    @Test func aRealNameStaysAsItWas() {
+        let rows = ChapterRow.rows(names: names, headings: ["I.", "II.", "III.", "IV.", "V."], current: 5, reached: 5)
+        #expect(rows.map(\.name) == names)
+        #expect(rows.allSatisfy { $0.heading == nil })
+        #expect(rows[1].voiceOverText == "Chapter 2, The Curse")
+    }
+
+    @Test func aLockedRowHasNoHeading() {
+        let rows = ChapterRow.rows(names: ["", ""], headings: ["Chapter I.", "CHAPTER II."], current: 1, reached: 1)
+        #expect(rows[1].state == .later)
+        #expect(rows[1].name == nil)
+        #expect(rows[1].heading == nil)
+        #expect(rows[1].voiceOverText == "Chapter 2, name hidden")
+    }
 }
 
 // MARK: - Skip message

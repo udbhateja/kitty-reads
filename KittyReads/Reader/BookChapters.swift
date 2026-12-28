@@ -17,7 +17,7 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
     nonisolated struct Chapter: Codable, Sendable, Equatable {
         /// 1, 2, 3…
         let number: Int
-        /// As the book writes it. Empty when the book gives none.
+        /// As the book's contents write it. Empty when the book gives none.
         let title: String
         /// Where the chapter starts: its file's index in the book's reading order.
         let startFile: Int
@@ -36,6 +36,10 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         /// "Chapter 2. The Curse of the Baskervilles" gives "The Curse of the Baskervilles".
         /// Empty when the title is only a number, like "CHAPTER 2".
         var name: String { givenName ?? BookChapters.name(fromTitle: title) }
+
+        /// The book's own heading, like "CHAPTER VI.", for a chapter with no name (ticket 3.7.1).
+        /// Empty when the book gives none.
+        var heading: String { BookChapters.heading(fromTitle: title) }
     }
 
     /// One entry of the book's table of contents.
@@ -145,8 +149,9 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         if let plan, !plan.picks.isEmpty {
             let starts = plan.picks.map { files.firstIndex(of: Self.file($0.href)) }
             if starts.allSatisfy({ $0 != nil }) {
+                let entries = Self.flattened(tableOfContents)
                 listed = zip(plan.picks, starts).enumerated().map { offset, pair in
-                    Chapter(number: offset + 1, title: pair.0.name, startFile: pair.1!,
+                    Chapter(number: offset + 1, title: Self.title(of: pair.0.href, in: entries), startFile: pair.1!,
                             href: pair.0.href, givenName: pair.0.name)
                 }
             }
@@ -372,6 +377,23 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
     /// The file part of an href, without "#fragment".
     private static func file(_ href: String) -> String {
         String(href.prefix { $0 != "#" })
+    }
+
+    /// The title of the contents entry a listed chapter starts at. "PART I" and "CHAPTER I"
+    /// can point to the same place: the one that names no chapter is the chapter's own.
+    private static func title(of href: String, in entries: [Entry]) -> String {
+        let titles = entries.filter { $0.href == href }.map(\.title)
+        return titles.first { name(fromTitle: heading(fromTitle: $0)).isEmpty } ?? titles.first ?? ""
+    }
+
+    /// The title on one line, without a picture caption in front: Pride and Prejudice's
+    /// "A note for Miss Bennet. CHAPTER VII." gives "CHAPTER VII.". The rest stays as the
+    /// book writes it, also "CHAPTERXXVII.".
+    static func heading(fromTitle title: String) -> String {
+        let oneLine = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let atEnd = #/\b(?i:chapter)\s*(?:\d+|(?i:[ivxlc]+))\.?$/#
+        guard let match = oneLine.firstMatch(of: atEnd) else { return oneLine }
+        return String(oneLine[match.range.lowerBound...])
     }
 
     /// Every contents entry with the ones under it, in book order.

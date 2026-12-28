@@ -61,6 +61,30 @@ private func simpleBook(words: [Int] = [1500, 1400, 1600, 1500, 1300]) -> ([(Str
     return (files, contents)
 }
 
+/// Ticket 3.7.1: the book's own heading, for a chapter with no name.
+struct ChapterHeadingTests {
+    @Test func aPictureCaptionInFrontIsLeftOut() {
+        #expect(packed.listed.map(\.name) == ["", "", "", "", ""])
+        #expect(packed.listed.map(\.heading) == ["Chapter I.", "CHAPTER II.", "CHAPTER III.", "CHAPTER IV.", "CHAPTERV."])
+    }
+
+    @Test func aGroupAtTheSamePlaceIsNotTheHeading() {
+        let chapters = BookChapters(
+            readingOrder: ["a.xhtml"],
+            tableOfContents: [.init(title: "PART I", href: "a.xhtml#c",
+                                    children: [.init(title: "CHAPTER I.", href: "a.xhtml#c")])],
+            bookTitle: nil,
+            plan: ChapterPlan(picks: [pick("a.xhtml#c")], source: .rules)
+        )
+        #expect(chapters.listed.map(\.heading) == ["CHAPTER I."])
+    }
+
+    @Test(arguments: ["STAVE ONE.", "II.", "THE SECOND BOOK", "Chapter 2. The Curse", ""])
+    func otherTitlesStayAsWritten(title: String) {
+        #expect(BookChapters.heading(fromTitle: title) == title)
+    }
+}
+
 struct ChapterPlannerTests {
     @Test func aNumberedRunIsSure() {
         let (files, contents) = simpleBook()

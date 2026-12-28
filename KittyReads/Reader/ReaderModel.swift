@@ -132,7 +132,9 @@ final class ReaderModel {
     /// The chapter list, as the book counts its chapters. Names of later chapters are never in it.
     var chapterRows: [ChapterRow] {
         guard let chapters else { return [] }
-        return ChapterRow.rows(names: chapters.listed.map(\.name), current: currentListed, reached: reachedListed)
+        let listed = chapters.listed
+        return ChapterRow.rows(names: listed.map(\.name), headings: listed.map(\.heading),
+                               current: currentListed, reached: reachedListed)
     }
 
     // MARK: The book's own chapters (ticket 3.7)
