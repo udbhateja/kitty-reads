@@ -17,6 +17,8 @@ import { type Chapter, checkedChapters } from "./check.ts";
 import { chaptersMessages, CHAPTERS_SCHEMA, type Entry } from "./prompt.ts";
 
 const MAX_TITLE = 300;
+/** The longest reply, for a book with 500 entries or more. `LIMITS.find_chapters` counts on it. */
+const MAX_REPLY_TOKENS = 12_000;
 
 serveJson(async (input, userId) => {
   const body = object(input, "body");
@@ -41,7 +43,9 @@ serveJson(async (input, userId) => {
     name: "find_chapters",
     schema: CHAPTERS_SCHEMA,
     messages: chaptersMessages(title, entries, printed),
-    maxTokens: 8000,
+    // A cut-off reply can't be read, and the app then never asks again for that book, so a long
+    // book gets room for its whole list: about 20 tokens a chapter (PR #6 review).
+    maxTokens: Math.min(MAX_REPLY_TOKENS, 2_000 + 20 * entries.length),
     check: (json) => checkedChapters(json.chapters, entries),
   });
   if (book && key) {

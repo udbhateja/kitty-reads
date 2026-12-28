@@ -65,7 +65,11 @@ nonisolated struct ChapterPlan: Codable, Sendable, Equatable {
             let id = draft.flatMap { $0.same.indices.contains(chapter.id) ? $0.same[chapter.id] : nil } ?? chapter.id
             if ids.last != id { ids.append(id) }
         }
-        guard !ids.isEmpty else { return nil }
+        // A bad id, from the answer or a draft that doesn't fit, must never crash the app (PR #6 review).
+        let fits = { (id: Int) in
+            id >= 0 && id < lines.count && id < hrefs.count && (draft.map { id < $0.names.count } ?? true)
+        }
+        guard !ids.isEmpty, ids.allSatisfy(fits) else { return nil }
         let said = Set(ids)
         var final: [Int]
         if let draft, !draft.chapters.isEmpty {
@@ -90,7 +94,7 @@ nonisolated struct ChapterPlan: Codable, Sendable, Equatable {
                 final.append(id)
             }
         }
-        guard !final.isEmpty else { return nil }
+        guard !final.isEmpty, final.allSatisfy(fits) else { return nil }
         let names = draft?.names
         self.init(picks: final.map { id in
             ChapterPlan.Pick(href: hrefs[id], name: names.map { $0[id] } ?? lines[id].title)

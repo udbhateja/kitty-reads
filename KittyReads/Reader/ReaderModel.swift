@@ -172,19 +172,28 @@ final class ReaderModel {
 
     /// The listed chapter at a place the page hasn't measured yet: the one on screen when
     /// it starts in this file, else a guess from how far into the file, until the page says.
+    ///
+    /// Only the file alone, or the page (`passedListed`), may raise `listedReached`. A guess
+    /// from how far into the file can overshoot, as chapters aren't the same length, and a
+    /// raised `listedReached` is never taken back: the names of chapters the reader hasn't
+    /// reached would show for good (PR #6 review). So a guess never goes past what is reached.
     private func guessListed(at place: ReadingPlace) {
         guard let chapters, let before = chapters.listedBefore(place.href) else { return }
         let here = chapters.listedStarts(in: place.href).count
-        let listed: Int
         if here <= 1 {
-            listed = max(before + here, 1)
-        } else if let open = progress.listedOpen, (before + 1...before + here).contains(open) {
+            // The file alone says which chapter it is.
+            progress.show(listed: max(before + here, 1))
+            return
+        }
+        let listed: Int
+        if let open = progress.listedOpen, (before + 1...before + here).contains(open) {
             listed = open
         } else {
             let fraction = min(max(place.progression ?? 0, 0), 0.999)
             listed = before + 1 + Int(fraction * Double(here))
         }
-        progress.show(listed: listed)
+        // Being in the file reaches its first chapter, as `BookChapters.listedReached(byChapter:)` says.
+        progress.guess(listed: listed, floor: before + 1)
     }
 
     private static func file(_ href: String) -> String {

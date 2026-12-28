@@ -25,10 +25,9 @@ struct ReadiumBookOpener: BookOpener {
         }
 
         let (assetRetriever, opener) = Self.makeOpener()
-        let asset = try await assetRetriever.retrieve(url: url).get()
         let found = FoundChapters()
-        let publication = try await opener.open(
-            asset: asset,
+        var publication = try await opener.open(
+            asset: assetRetriever.retrieve(url: url).get(),
             allowUserInteraction: false,
             onCreatePublication: BookPages.prepare(found: found)
         ).get()
@@ -45,8 +44,23 @@ struct ReadiumBookOpener: BookOpener {
         guard var chapters = found.chapters.withLock({ $0 }) else { throw OpenError.notAnEPUB }
         if format == .epub, let contents = found.contents.withLock({ $0 }) {
             let plan = await plan(for: file.deletingPathExtension().lastPathComponent, contents, file: file)
-            chapters = BookChapters(readingOrder: contents.readingOrder, tableOfContents: contents.tableOfContents,
-                                    bookTitle: contents.title, plan: plan.shown)
+            let planned = BookChapters(readingOrder: contents.readingOrder, tableOfContents: contents.tableOfContents,
+                                       bookTitle: contents.title, plan: plan.shown)
+            // The plan can keep the "Contents" file in the reader, when a listed chapter starts
+            // in it. Readium's pages were built without it, so build them again with it: the app
+            // and Readium must count the same files (PR #6 review). Only such books pay for this.
+            if planned.hiddenFiles != chapters.hiddenFiles {
+                publication = try await opener.open(
+                    asset: assetRetriever.retrieve(url: url).get(),
+                    allowUserInteraction: false,
+                    onCreatePublication: BookPages.prepare(found: FoundChapters(), hiding: planned.hiddenFiles)
+                ).get()
+            }
+            chapters = planned
+        }
+        let pages = publication.readingOrder.map { Self.href($0.url()) }
+        if format == .epub, pages != chapters.readerFiles {
+            Self.log.fault("Readium's pages and the chapters count different files: \(pages.count) and \(chapters.readerFiles.count)")
         }
 
         return OpenedBook(
@@ -129,7 +143,9 @@ private nonisolated final class FoundChapters: Sendable {
 /// Changes the book as Readium builds it, before the reader shows a page.
 /// The EPUB file on the phone stays as it is.
 private nonisolated enum BookPages {
-    static func prepare(found: FoundChapters) -> Publication.Builder.Transform {
+    /// - Parameter hiding: the files to leave out of the pages, once the book's chapter plan
+    ///   has said. nil: the files' own `BookChapters.hiddenFiles`.
+    static func prepare(found: FoundChapters, hiding: Set<String>? = nil) -> Publication.Builder.Transform {
         { manifest, container, _ in
             // A PDF is one file of pages. Until Uday decides how a PDF gets chapters,
             // it is one chapter, whatever its outline says, and stays as it is.
@@ -160,7 +176,7 @@ private nonisolated enum BookPages {
 
             // The book's own "Contents" page is left out of the pages, so paging
             // and jumps never land on it. It stays in the book's files.
-            let hidden = chapters.hiddenFiles
+            let hidden = hiding ?? chapters.hiddenFiles
             let isHidden = { (link: Link) in hidden.contains(ReadiumBookOpener.href(link.url())) }
             manifest.resources += manifest.readingOrder.filter(isHidden)
             manifest.readingOrder.removeAll(where: isHidden)

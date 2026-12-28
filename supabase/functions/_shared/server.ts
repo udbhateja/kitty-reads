@@ -18,10 +18,11 @@ export const LIMITS = {
   read_page: { user: 20, app: 100 },
   // A book's chapters from its contents (find-chapters, ticket 3.7), only when the app's rules
   // aren't sure. A Gutenberg book's answer is kept, so it is asked once for everyone. `entries`
-  // is the most contents entries one call takes. Sarvam 105B charges ₹10 per million tokens in
-  // and ₹25 out: a call is at most about 16,000 in and 8,000 out, twice with the retry, so about
-  // ₹0.75. The worst day is app x ₹0.75: about ₹45 with GST. Keep it under ₹100.
-  // `printed` is the longest printed "Contents" page it takes (about 3,000 tokens more).
+  // is the most contents entries one call takes; `printed` is the longest printed "Contents"
+  // page it takes. Sarvam 105B charges ₹10 per million tokens in and ₹25 out. A call is at most
+  // about 53,000 tokens in (600 entries of up to 300 characters: about 50,000; the printed page:
+  // about 3,000) and 12,000 out (find-chapters' MAX_REPLY_TOKENS), twice with the retry, so
+  // about ₹1.66. The worst day is app x ₹1.66: about ₹98 with GST. Keep it under ₹100.
   find_chapters: { user: 5, app: 50, entries: 600, printed: 10_000 },
 };
 

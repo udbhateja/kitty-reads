@@ -69,6 +69,10 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
 
     var count: Int { chapters.count }
 
+    /// The files `Chapter.startFile` counts in. Readium's reading order must be exactly these,
+    /// or a jump by file index lands on the wrong page (PR #6 review).
+    var readerFiles: [String] { files }
+
     /// The files where a chapter starts. The big chapter header shows at their top.
     var startFiles: Set<String> { Set(chapters.map { files[$0.startFile] }) }
 

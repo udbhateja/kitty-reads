@@ -324,6 +324,19 @@ struct ChapterFinderTests {
         #expect(ChapterPlan(ai: [], lines: fourLines, hrefs: fourHrefs, draft: d) == nil)
     }
 
+    /// PR #6 review: a draft that doesn't fit the lines gives no plan, and never crashes.
+    @Test func aDraftThatDoesNotFitGivesNoPlan() {
+        var far = draft()
+        far.chapters = [1, 2, 9]
+        #expect(ChapterPlan(ai: found([(1, ""), (2, "")]), lines: fourLines, hrefs: fourHrefs, draft: far) == nil)
+        var short = draft()
+        short.names = ["", "MARLEY'S GHOST."]
+        #expect(ChapterPlan(ai: found([(1, ""), (2, "")]), lines: fourLines, hrefs: fourHrefs, draft: short) == nil)
+        var bent = draft()
+        bent.same = [0, 1, 12, 3]
+        #expect(ChapterPlan(ai: found([(1, ""), (2, "")]), lines: fourLines, hrefs: fourHrefs, draft: bent) == nil)
+    }
+
     @Test func withNoDraftTheAnswerIsTheListWithoutWhatIsNeverAChapter() {
         var none = draft()
         none.chapters = []
@@ -582,6 +595,53 @@ struct ListedChaptersReaderTests {
         #expect(reader.chapterRows.allSatisfy { $0.name != nil })
     }
 
+    /// PR #6 review: ten chapters in one file, opened at 90% of it before the page has said
+    /// where. A guess from how far in said Chapter 10, raised the furthest chapter for good,
+    /// and every name showed, even after the page said Chapter 2.
+    @Test func aGuessNeverShowsTheNamesOfLaterChapters() async {
+        let ids = (1...10).map { "c\($0)" }
+        let chapters = BookChapters(
+            readingOrder: ["h-0.xhtml", "h-1.xhtml", "license.xhtml"],
+            tableOfContents: [.init(title: "Ten Short Ones", href: "h-0.xhtml#a")]
+                + ids.enumerated().map { .init(title: "Chapter \($0.offset + 1). Name \($0.offset + 1)", href: "h-1.xhtml#\($0.element)") }
+                + [license],
+            bookTitle: "Ten Short Ones",
+            plan: ChapterPlan(picks: ids.enumerated().map { pick("h-1.xhtml#\($0.element)", "Name \($0.offset + 1)") },
+                              source: .rules)
+        )
+        let reader = model(chapters)
+        await reader.open()
+
+        reader.moved(to: spot("h-1.xhtml", 0.9))
+        #expect(reader.reachedListed == 1, "only the file's first chapter is reached by being in it")
+        #expect(reader.chapterRows.filter { $0.name != nil }.count == 1)
+
+        reader.passedListed(2, in: "h-1.xhtml")
+        #expect(reader.currentListed == 2)
+        #expect(reader.reachedListed == 2)
+        #expect(reader.chapterRows.map(\.name) == ["Name 1", "Name 2"] + Array(repeating: nil, count: 8))
+
+        // Moving on in the same file keeps what the page said; it never raises the furthest chapter.
+        reader.moved(to: spot("h-1.xhtml", 0.95))
+        #expect(reader.reachedListed == 2)
+        await reader.saved()
+        let saved = try? await ChapterProgressStore(folder: folder).progress(for: FakeBookOpener.sampleBook.id)
+        #expect(saved?.listedReached == 2)
+    }
+
+    @Test func aGuessMovesTheOpenChapterOnly() {
+        var progress = ChapterProgress(listedOpen: 3, listedReached: 4)
+        #expect(progress.guess(listed: 9, floor: 2))
+        #expect(progress.listedOpen == 4, "never past the furthest chapter")
+        #expect(progress.listedReached == 4)
+        progress.guess(listed: 1, floor: 2)
+        #expect(progress.listedOpen == 1)
+        #expect(progress.listedReached == 4)
+        var fresh = ChapterProgress()
+        fresh.guess(listed: 7, floor: 3)
+        #expect(fresh.listedOpen == 3, "the floor is reached anyway")
+    }
+
     @Test func theListedChapterIsSavedForHome() async {
         let reader = model(packed)
         await reader.open()
@@ -591,5 +651,53 @@ struct ListedChaptersReaderTests {
         let saved = try? await ChapterProgressStore(folder: folder).progress(for: FakeBookOpener.sampleBook.id)
         #expect(saved?.listedOpen == 5)
         #expect(saved?.open == 2)
+    }
+}
+
+// MARK: - The reader's files are Readium's
+
+/// For finding the test files.
+private final class ListedTestFiles {}
+
+/// PR #6 review: the app's file indexes must be Readium's reading order, also when the plan keeps
+/// the "Contents" file because a listed chapter starts in it (The Age of Innocence's shape).
+/// They drifted by one: the chapter in "Contents" never showed, and jumps landed one file late.
+@MainActor
+struct ReaderFilesTests {
+    private let store = ChapterPlanStore(folder: URL.temporaryDirectory
+        .appending(path: "ReaderFilesTests-\(UUID().uuidString)", directoryHint: .isDirectory))
+
+    /// mystery-book.epub: title page, "Contents", two chapters.
+    private func open() async throws -> (OpenedBook, [String]) {
+        let file = try #require(Bundle(for: ListedTestFiles.self).url(forResource: "mystery-book", withExtension: "epub"))
+        let opened = try await ReadiumBookOpener(plans: store).open(file)
+        let publication = try #require(opened.publication)
+        return (opened, publication.readingOrder.map { ReadiumBookOpener.href($0.url()) })
+    }
+
+    @Test func theAppCountsReadiumsPagesWithAndWithoutTheContentsFile() async throws {
+        let (plain, plainPages) = try await open()
+        #expect(plainPages == plain.chapters.readerFiles)
+        #expect(plainPages.allSatisfy { !$0.hasSuffix("contents.xhtml") }, "no chapter in it: it stays hidden")
+
+        // A plan with a chapter in "Contents", as the AI might give.
+        let chapter1 = try #require(plainPages.first { $0.hasSuffix("chapter1.xhtml") })
+        let base = String(chapter1.dropLast("chapter1.xhtml".count))
+        let saved = try #require(store.saved(for: "mystery-book"))
+        try store.save(ChapterPlan(picks: [pick(base + "contents.xhtml", "Before"), pick(base + "chapter1.xhtml#ch1", "The Dog"),
+                                           pick(base + "chapter2.xhtml#ch2", "The Answer")], source: .ai),
+                       for: "mystery-book", contentsKey: saved.contentsKey)
+
+        let (opened, pages) = try await open()
+        #expect(pages.count == 4)
+        #expect(pages == opened.chapters.readerFiles)
+        #expect(opened.chapters.hiddenFiles.isEmpty)
+        // Every listed chapter opens in its own file, the one in "Contents" too.
+        #expect(opened.chapters.listed.map { pages[$0.startFile] }
+            == opened.chapters.listed.map { String(($0.href ?? "").prefix { $0 != "#" }) })
+        #expect(pages[try #require(opened.chapters.listed.first).startFile].hasSuffix("contents.xhtml"))
+        // A jump by chapter, like the club's or "Next chapter", lands on that chapter's page.
+        #expect(opened.chapters.chapters.map { pages[$0.startFile] }.map { $0.hasSuffix("chapter1.xhtml") || $0.hasSuffix("chapter2.xhtml") } == [true, true])
+        #expect(pages[try #require(opened.chapters.chapters.last).startFile].hasSuffix("chapter2.xhtml"))
     }
 }

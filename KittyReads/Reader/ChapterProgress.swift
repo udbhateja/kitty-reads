@@ -62,6 +62,18 @@ nonisolated struct ChapterProgress: Codable, Sendable, Equatable {
         return self != before
     }
 
+    /// A guess at the listed chapter on screen, before the page has said which it is.
+    /// It moves `listedOpen` only, and never past `listedReached` or `floor`: a guess must
+    /// never show a later chapter's name, because `listedReached` only goes up.
+    /// - Parameter floor: a listed chapter reached anyway, like the first one in the file on screen.
+    /// - Returns: true when that changed anything, so the caller can save it.
+    @discardableResult
+    mutating func guess(listed: Int, floor: Int) -> Bool {
+        let before = self
+        listedOpen = min(max(1, listed), max(listedReached ?? 1, floor, 1))
+        return self != before
+    }
+
     /// The book's chapters were counted again, like when the AI's answer came (ticket 3.7):
     /// the listed numbers saved before mean other chapters now.
     mutating func forgetListed() {
