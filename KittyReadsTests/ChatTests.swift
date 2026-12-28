@@ -469,3 +469,31 @@ private nonisolated final class SpyAnswerService: AnswerService {
 private final class TestClock: @unchecked Sendable {
     var now = Date(timeIntervalSince1970: 1_798_200_000) // 25 Dec 2026
 }
+
+/// Where the AI chat scrolls when something new shows at its end (ticket 3.9).
+struct ChatScrollTests {
+    private func key(_ entries: Int, _ status: String, note: String = "nil") -> ChatScrollKey {
+        ChatScrollKey(entries: entries, status: status, note: note, voiceProblem: "nil")
+    }
+
+    @Test func aNewAnswerShowsFromItsQuestion() {
+        #expect(ChatScroll.target(from: key(2, "waiting"), to: key(2, "answered")) == .lastQuestion)
+    }
+
+    @Test func anAnswerAfterTryAgainShowsFromItsQuestion() {
+        #expect(ChatScroll.target(from: key(2, "failed"), to: key(2, "answered")) == .lastQuestion)
+    }
+
+    @Test(arguments: [
+        ("a new question", 1, "answered", 2, "waiting"),
+        ("the answer didn't come", 2, "waiting", 2, "failed"),
+        ("the first question", 0, "none", 1, "waiting"),
+    ])
+    func everythingElseGoesToTheEnd(_ what: String, oldCount: Int, oldStatus: String, newCount: Int, newStatus: String) {
+        #expect(ChatScroll.target(from: key(oldCount, oldStatus), to: key(newCount, newStatus)) == .end, "\(what)")
+    }
+
+    @Test func aNoteUnderAnAnswerGoesToTheEnd() {
+        #expect(ChatScroll.target(from: key(2, "answered"), to: key(2, "answered", note: "limit")) == .end)
+    }
+}

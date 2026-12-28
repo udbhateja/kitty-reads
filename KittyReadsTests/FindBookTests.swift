@@ -159,6 +159,18 @@ struct FindBookModelTests {
         model.clear()
     }
 
+    /// "Try “Jane Austen”…": a tapped example goes in the field and runs its search (ticket 3.9).
+    @Test func aTappedExampleSearchesForIt() async throws {
+        let model = makeModel(FakeBookSearch(delay: .milliseconds(100)))
+        model.search(example: "Jane Austen")
+        #expect(model.query == "Jane Austen")
+        #expect(model.isSearching)
+        for _ in 0..<100 where model.isSearching {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(model.phase == .results(FakeBookSearch.sample))
+    }
+
     @Test func clearStopsTheSearch() async throws {
         let model = makeModel(FakeBookSearch(delay: .milliseconds(200)))
         model.query = "doyle"
@@ -200,5 +212,29 @@ struct PaperCoverTests {
     ])
     func letterSkipsSmallWords(title: String, letter: String) {
         #expect(PaperCover.letter(for: title) == letter)
+    }
+}
+
+/// The examples before a search are links that run their search (ticket 3.9).
+struct SearchExampleTests {
+    @Test func theHintReadsAsBefore() {
+        #expect(String(SearchExample.hint.characters)
+            == "Try “Jane Austen” or “Sherlock Holmes”. Books come from Project Gutenberg.")
+    }
+
+    @Test func eachExampleIsALinkToItsSearch() throws {
+        let links = SearchExample.hint.runs.compactMap { run -> (String, URL)? in
+            guard let url = run.link else { return nil }
+            return (String(SearchExample.hint[run.range].characters), url)
+        }
+        #expect(links.map(\.0) == ["Jane Austen", "Sherlock Holmes"])
+        for (words, url) in links {
+            #expect(SearchExample.words(in: url) == words)
+        }
+    }
+
+    @Test func otherLinksAreNotExamples() throws {
+        #expect(SearchExample.words(in: try #require(URL(string: "https://www.gutenberg.org"))) == nil)
+        #expect(SearchExample.words(in: try #require(SearchExample.url(for: "Dracula"))) == nil)
     }
 }

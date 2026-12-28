@@ -72,6 +72,12 @@ final class FindBookModel {
         searchTask = Task { await search(for: words) }
     }
 
+    /// A tapped example under the field, like "Jane Austen": puts it in the field and searches (ticket 3.9).
+    func search(example words: String) {
+        query = words
+        submit()
+    }
+
     /// "Read" on a book that is on the phone: opens the reader.
     func read(_ book: GutenbergBook) {
         guard let file = downloads.fileURL(for: book) else { return }

@@ -129,21 +129,15 @@ struct SkipOfferTests {
         #expect(offer.stayButton == "Stay on Chapter 2")
     }
 
-    @Test(arguments: [
-        (false, 3, "Your AI members"),
-        (false, 1, "Your AI member"),
-        (true, 3, "Your AI members and your club"),
-        (true, 1, "Your AI member and your club"),
-    ])
-    func theListSaysWhoMayGiveItAway(inClub: Bool, aiMemberCount: Int, who: String) throws {
+    /// A new reader may not have met the AI members yet, so the words name none (ticket 3.9).
+    @Test func theListNamesNoAIMember() throws {
         let offer = try #require(SkipOffer(tapped: 5, progress: ChapterProgress(reached: 3, open: 2)))
-        #expect(offer.text(inClub: inClub, aiMemberCount: aiMemberCount)
-            == "Everything before it counts as read. \(who) may give away what happens.")
+        #expect(offer.text == "Everything before it counts as read. Answers about it may give away what happens.")
     }
 
     @Test func aLinksWordsNameNoChapter() {
         #expect(LinkOffer.title == "Jump ahead?")
-        #expect(LinkOffer.text == "Everything before this counts as read. The AI members may give away what happens.")
+        #expect(LinkOffer.text == "Everything before this counts as read. Answers about it may give away what happens.")
         #expect(LinkOffer.goButton == "Jump ahead")
         #expect(LinkOffer.stayButton == "Stay here")
     }

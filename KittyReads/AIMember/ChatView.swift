@@ -152,10 +152,14 @@ struct ChatView: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: scrollKey) {
+            .onChange(of: scrollKey) { old, new in
                 // New question, new answer, or a note: the chat scrolls to it.
+                // A new answer shows from its top, under its question (ticket 3.9).
                 withMotion(Motion.scrollToAnswer, reduceMotion: reduceMotion) {
-                    proxy.scrollTo(Self.end, anchor: .bottom)
+                    switch ChatScroll.target(from: old, to: new) {
+                    case .end: proxy.scrollTo(Self.end, anchor: .bottom)
+                    case .lastQuestion: proxy.scrollTo(Self.lastQuestion, anchor: .top)
+                    }
                 }
             }
             .onChange(of: model.selected) {
@@ -173,7 +177,7 @@ struct ChatView: View {
     }
 
     /// Changes whenever something new shows at the end of the chat.
-    private var scrollKey: String {
+    private var scrollKey: ChatScrollKey {
         let last = model.entries.last
         let status = switch last?.status {
         case .waiting: "waiting"
@@ -182,7 +186,12 @@ struct ChatView: View {
         case nil: "none"
         }
         let voiceProblem = model.entries.last.flatMap(model.voiceProblem(for:))
-        return "\(model.entries.count)-\(status)-\(String(describing: model.note))-\(String(describing: voiceProblem))"
+        return ChatScrollKey(
+            entries: model.entries.count,
+            status: status,
+            note: String(describing: model.note),
+            voiceProblem: String(describing: voiceProblem)
+        )
     }
 
     private static let end = "end"
