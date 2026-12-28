@@ -631,7 +631,8 @@ struct ListedChaptersReaderTests {
 
     @Test func aGuessMovesTheOpenChapterOnly() {
         var progress = ChapterProgress(listedOpen: 3, listedReached: 4)
-        #expect(progress.guess(listed: 9, floor: 2))
+        let changed = progress.guess(listed: 9, floor: 2)
+        #expect(changed)
         #expect(progress.listedOpen == 4, "never past the furthest chapter")
         #expect(progress.listedReached == 4)
         progress.guess(listed: 1, floor: 2)
