@@ -22,7 +22,7 @@ struct FindBookView: View {
                 isSearching: model.isSearching,
                 onSearch: model.submit,
                 onClear: model.clear,
-                hidesKeyboard: model.paywall != nil || model.isPickingFile
+                hidesKeyboard: model.paywall != nil || model.isPickingFile || model.isSearching
             )
             // Tucks under the header's torn edge.
             .padding(.top, -TornEdge.depth)
@@ -89,9 +89,16 @@ private struct FindBookContent: View {
                 Text("Search free classics by title or author.")
                     .textStyle(.greeting)
                     .foregroundStyle(Color.ink)
-                Text("Try “Jane Austen” or “Sherlock Holmes”. Books come from Project Gutenberg.")
+                Text(SearchExample.hint)
                     .textStyle(.hint)
                     .foregroundStyle(Color.inkSoft)
+                    // The examples are links in `blueText`, like Terms and Privacy. A tap searches.
+                    .tint(Color.blueText)
+                    .environment(\.openURL, OpenURLAction { url in
+                        guard let words = SearchExample.words(in: url) else { return .discarded }
+                        model.search(example: words)
+                        return .handled
+                    })
             }
             .padding(.top, 8)
             .padding(.horizontal, Spacing.screenEdge)

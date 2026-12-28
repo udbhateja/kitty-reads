@@ -35,7 +35,7 @@ struct ChapterListView: View {
             if let skip {
                 PaperMessage(
                     title: skip.title,
-                    text: skip.text(inClub: model.inClub, aiMemberCount: model.aiMemberCount),
+                    text: skip.text,
                     mainButton: skip.goButton,
                     otherButton: skip.stayButton,
                     onMain: { go(to: skip.to) },
@@ -178,6 +178,10 @@ private struct ChapterListRow: View {
                     .frame(minWidth: numberWidth, alignment: .leading)
 
                 if row.state == .later {
+                    // The lock tells a hidden name from one still loading (ticket 3.9).
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 15 * barScale, weight: .semibold))
+                        .foregroundStyle(Color.inkSoft)
                     PaperShape(.bar)
                         .fill(Color.track)
                         // Never wider than the row, also with very large text.
