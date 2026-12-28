@@ -7,6 +7,8 @@ import UIKit
 protocol PDFPageSource: AnyObject {
     /// False for a scanned page: a picture with no words in it. `page` counts from 1.
     func hasWords(onPage page: Int) -> Bool
+    /// False when no page has words, like a scanned book: Ask has nothing to send (ticket 2.3.3).
+    var hasAnyWords: Bool { get }
     /// A JPEG of the page, no bigger than `ServerLimits.pageImage`. Throws when it can't be made.
     func picture(ofPage page: Int) throws -> Data
 }
@@ -17,10 +19,11 @@ final class PhonePDFPages: PDFPageSource {
     private let file: URL
     private var document: PDFDocument?
     private var words: [Int: Bool] = [:]
+    private var anyWords: Bool?
 
     /// A page needs this many letters to count as having words. A scanned page often has
-    /// none, or only a page number.
-    static let fewestLetters = 10
+    /// none, or only a page number. The AI member uses the same check (`PDFText`).
+    static let fewestLetters = PDFText.fewestLetters
     /// Wide enough for small print to read well, small enough to send quickly.
     static let pictureWidth: CGFloat = 1600
 
@@ -32,10 +35,20 @@ final class PhonePDFPages: PDFPageSource {
         if let known = words[page] { return known }
         // A page we can't read is not offered: nothing could be sent anyway.
         guard let pdfPage = pdfPage(page) else { return true }
-        let letters = (pdfPage.string ?? "").unicodeScalars.lazy.filter { CharacterSet.letters.contains($0) }.count
-        let has = letters >= Self.fewestLetters
+        let has = PDFText.hasWords(pdfPage.string ?? "")
         words[page] = has
         return has
+    }
+
+    /// Stops at the first page with words, so a book of text answers at once. A scanned page
+    /// has no text to read, so a scanned book is quick too.
+    var hasAnyWords: Bool {
+        if let anyWords { return anyWords }
+        if document == nil { document = PDFDocument(url: file) }
+        guard let document, !document.isLocked else { return false }
+        let found = document.pageCount > 0 && (1...document.pageCount).contains { hasWords(onPage: $0) }
+        anyWords = found
+        return found
     }
 
     func picture(ofPage page: Int) throws -> Data {
@@ -84,6 +97,8 @@ final class FakePDFPages: PDFPageSource {
     }
 
     func hasWords(onPage page: Int) -> Bool { pagesWithWords.contains(page) }
+
+    var hasAnyWords: Bool { !pagesWithWords.isEmpty }
 
     func picture(ofPage page: Int) throws -> Data {
         if let pictureError { throw pictureError }

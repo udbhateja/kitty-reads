@@ -52,7 +52,8 @@ struct ReaderView: View {
     private func openQuiz() {
         showsChapters = false
         let finished = model.finishedChapter
-        guard finished >= 1 else { return }
+        // No quiz for a PDF (ticket 2.3.3).
+        guard finished >= 1, !model.isPDF else { return }
         if quiz?.canResume != true || quiz?.finishedChapter != finished {
             quiz = QuizModel(book: model.book, finishedChapter: finished, service: quizService)
         }
@@ -103,7 +104,14 @@ struct ReaderView: View {
             }
 
         case .reading(let book, let start) where book.format == .pdf:
-            PDFReadingScreen(model: model, book: book, start: start) { dismiss() }
+            PDFReadingScreen(
+                model: model,
+                book: book,
+                start: start,
+                onBack: { dismiss() },
+                onChapters: { showsChapters = true },
+                onAsk: { openChat() }
+            )
 
         case .reading(let book, let start):
             ReadingScreen(

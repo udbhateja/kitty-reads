@@ -38,7 +38,7 @@ struct OpenedBook {
     let publication: Publication?
     /// The scene in the big chapter header, from the book's subjects.
     var scene: BookScene = .plain
-    /// A PDF shows its pages in `PDFReader`, as one chapter, with the AI member off.
+    /// A PDF shows its pages in `PDFReader`. Its chapters have one file per page (ticket 2.3.3).
     var format: BookFormat = .epub
     /// How many pages a PDF has. nil for an EPUB.
     var pageCount: Int? = nil
@@ -94,7 +94,7 @@ final class ReaderModel {
     /// The highest chapter the reader has finished, or 0. The quiz uses only chapters up to this one.
     var finishedChapter: Int { progress.finished }
 
-    /// True for a PDF: no chapters, no Ask, no quiz and no line to pick (ticket 2.3.1).
+    /// True for a PDF: chapters and Ask (ticket 2.3.3), but no quiz and no line to pick.
     var isPDF: Bool {
         guard case .reading(let opened, _) = phase else { return false }
         return opened.format == .pdf
@@ -267,14 +267,19 @@ final class ReaderModel {
         }
 
         // A place on a page the reader leaves out, like the book's own
-        // "Contents", opens at the beginning instead.
-        let start = place.flatMap { opened.chapters.chapter(at: $0.href) == nil ? nil : $0 }
+        // "Contents", opens at the beginning instead. A PDF's place is a page, never left out.
+        let start = opened.format == .pdf ? place : place.flatMap { opened.chapters.chapter(at: $0.href) == nil ? nil : $0 }
         phase = .reading(opened, startAt: start)
     }
 
     /// The reader turned a page or scrolled. Saves the place, and the chapter if it changed.
     func moved(to place: ReadingPlace) {
         guard case .reading(let opened, _) = phase else { return }
+        // A PDF's chapter comes from its page (`showedPage`). Only the place is saved here.
+        guard opened.format != .pdf else {
+            save(place: place, progress: nil)
+            return
+        }
 
         let before = progress
         if pageHref.map(Self.file) != Self.file(place.href) { passedOnPage = nil }
@@ -292,8 +297,23 @@ final class ReaderModel {
     }
 
     /// A PDF page showed. Its place is saved by `moved(to:)`, like an EPUB's.
+    ///
+    /// The page's chapter is the one on screen, and reached, as when an EPUB's page shows a
+    /// chapter (ticket 2.3.3). The page on screen counts as read, so the last page fills the bar,
+    /// and a chapter's last page finishes it.
     func showedPage(_ page: Int) {
         self.page = page
+        guard isPDF, let chapters else { return }
+        let href = PDFChapters.pageHref(page)
+        guard let chapter = chapters.chapter(at: href) else { return }
+        let before = progress
+        progress.go(to: chapter)
+        progress.show(listed: chapter)
+        if let ended = chapters.chapterEnded(at: href, bottom: 1) {
+            progress.finish(ended)
+        }
+        chapterFraction = chapters.fraction(at: href, progression: 1)
+        save(place: nil, progress: progress != before ? progress : nil)
     }
 
     /// The bottom of the screen moved. When a chapter's end shows, that chapter is finished.
@@ -360,6 +380,10 @@ final class ReaderModel {
     /// They count as Chapter 1, so its row is the current one, but tapping it must still open
     /// the story (ticket 10.5).
     var isBeforeChapterOne: Bool {
+        // A PDF's cover and title page, before the outline's first chapter.
+        if isPDF, let chapters, let page, let first = chapters.chapters.first {
+            return page - 1 < first.startFile
+        }
         guard let chapters, let pageHref, chapters.chapter(at: pageHref) != nil,
               chapters.listedBefore(pageHref) == 0
         else { return false }

@@ -102,6 +102,7 @@ private func makePDF(pages: Int, name: String = "Notes.pdf", password: String? =
 }
 
 struct PDFImportTests {
+    /// A short PDF with no outline is one block of pages: one chapter (ticket 2.3.3).
     @Test func aPDFGoesOnTheShelfAsOneChapter() async throws {
         let folder = booksFolder()
         let book = try await PhoneBookImporter(booksFolder: folder).importBook(from: try makePDF(pages: 4, name: "Class notes.pdf"))
@@ -143,11 +144,11 @@ struct PDFImportTests {
     }
 }
 
-/// Opens a made-up PDF of 10 pages.
+/// Opens a made-up PDF of 10 pages, with no outline.
 private struct FakePDFOpener: BookOpener {
     func open(_ file: URL) async throws -> OpenedBook {
         OpenedBook(
-            chapters: BookChapters(readingOrder: ["notes.pdf"], tableOfContents: [], bookTitle: nil),
+            chapters: PDFChapters.chapters(outline: [], pageCount: 10),
             publication: nil,
             format: .pdf,
             pageCount: 10
@@ -157,7 +158,7 @@ private struct FakePDFOpener: BookOpener {
 
 @MainActor
 struct PDFReaderModelTests {
-    @Test func aPDFShowsItsPageAndKeepsTheAIMemberOff() async {
+    @Test func aPDFShowsItsPageAndChapter() async {
         let folder = URL.temporaryDirectory.appending(path: "pdfreader-\(UUID().uuidString)", directoryHint: .isDirectory)
         let reader = ReaderModel(
             book: FakeBookImporter.sampleBook,
@@ -175,7 +176,9 @@ struct PDFReaderModelTests {
             locator: #"{"href":"notes.pdf","type":"application/pdf","locations":{"position":3,"progression":0.25}}"#
         ))
         #expect(reader.pageText == "Page 3 of 10")
-        #expect(reader.bookProgress == 0.25)
+        // One block, "Pages 1–10", and page 3 on screen counts as read (ticket 2.3.3).
+        #expect(reader.chapterText == "Chapter 1 of 1")
+        #expect(reader.bookProgress == 0.3)
         #expect(reader.reachedChapter == 1)
     }
 }

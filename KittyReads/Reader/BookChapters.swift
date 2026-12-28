@@ -210,6 +210,33 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         self.endFile = shown(end)
     }
 
+    // MARK: A PDF's chapters (ticket 2.3.3)
+
+    /// A PDF's chapters, from its pages. Each page counts as one of the book's files,
+    /// named by `PDFChapters.pageHref(_:)`, so every rule here works for a PDF too:
+    /// which chapter a page is in, how far into it, and the pages before Chapter 1,
+    /// which count as Chapter 1 in the reader but are never story for the AI member.
+    /// - Parameters:
+    ///   - pageCount: how many pages the PDF has.
+    ///   - starts: each chapter's title and first page, counted from 1, in page order.
+    ///     A start before page 1 or after the last page is left out.
+    init(pageCount: Int, starts: [(title: String, page: Int)]) {
+        let pages = max(pageCount, 0)
+        var chapters: [Chapter] = []
+        for start in starts where start.page >= 1 && start.page <= pages && start.page - 1 > (chapters.last?.startFile ?? -1) {
+            chapters.append(Chapter(number: chapters.count + 1, title: start.title, startFile: start.page - 1))
+        }
+        if chapters.isEmpty, pages > 0 {
+            chapters = [Chapter(number: 1, title: "", startFile: 0)]
+        }
+        self.chapters = chapters
+        listedChapters = nil
+        hiddenFiles = []
+        firstChapterHref = nil
+        files = (0..<pages).map { PDFChapters.pageHref($0 + 1) }
+        endFile = pages
+    }
+
     // MARK: The book's own chapters (ticket 3.7)
 
     /// The chapters as the book itself counts them, Chapter 1 first: the chapter list,

@@ -12,7 +12,8 @@ nonisolated struct BookDetails: Codable, Sendable, Equatable {
     var rules: Int? = currentRules
 
     /// Goes up when `BookChapters` starts counting differently.
-    static let currentRules = 4
+    /// 5: a PDF's chapters come from its outline, or blocks of 15 pages (ticket 2.3.3).
+    static let currentRules = 5
 }
 
 /// Reads a book file's details and its cover picture, as PNG data.
@@ -147,14 +148,19 @@ final class PhoneBookShelf: BookShelf {
         )
 
         let chapters = details.chapters
-        // A PDF is one chapter for now (ticket 2.3.1): "Chapter 1 of 1" would say nothing.
-        guard chapters.count > 0, BookFormat(file: file) != .pdf else { return book }
+        let isPDF = BookFormat(file: file) == .pdf
+        // A short PDF is one chapter (ticket 2.3.3): "Chapter 1 of 1" would say nothing.
+        guard chapters.count > (isPDF ? 1 : 0) else { return book }
         let progress = await progress(id: id)
         let chapter = min(max(progress.open, 1), chapters.count)
         var fraction = 0.0
         // The place can lag behind a jump from the chapter list. Then count the chapter's start.
-        if let place = await place(id: id), chapters.chapter(at: place.href) == chapter {
-            fraction = chapters.fraction(at: place.href, progression: place.progression ?? 0)
+        if let place = await place(id: id) {
+            // A PDF's place is a page. As in the reader, the page on screen counts as read.
+            let spot = isPDF ? place.page.map { (PDFChapters.pageHref($0), 1.0) } : (place.href, place.progression ?? 0)
+            if let spot, chapters.chapter(at: spot.0) == chapter {
+                fraction = chapters.fraction(at: spot.0, progression: spot.1)
+            }
         }
         // Home shows the chapter as the book counts it, like the reader's header (ticket 3.7).
         let listedCount = chapters.listed.count

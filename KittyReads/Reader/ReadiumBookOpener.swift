@@ -20,7 +20,8 @@ struct ReadiumBookOpener: BookOpener {
     func open(_ file: URL) async throws -> OpenedBook {
         guard let url = FileURL(url: file) else { throw OpenError.notAFile }
         // Readium only says it didn't open. Ask PDFKit, so the reader hears why.
-        if BookFormat(file: file) == .pdf, PDFDocument(url: file)?.isLocked == true {
+        let pdf = BookFormat(file: file) == .pdf ? PDFDocument(url: file) : nil
+        if pdf?.isLocked == true {
             throw OpenError.protected
         }
 
@@ -42,6 +43,10 @@ struct ReadiumBookOpener: BookOpener {
         guard !publication.readingOrder.isEmpty else { throw OpenError.notAnEPUB }
         guard !publication.isRestricted else { throw OpenError.protected }
         guard var chapters = found.chapters.withLock({ $0 }) else { throw OpenError.notAnEPUB }
+        // A PDF's chapters come from its outline, or blocks of 15 pages (ticket 2.3.3).
+        if format == .pdf, let pdf {
+            chapters = PDFBook.chapters(of: pdf)
+        }
         if format == .epub, let contents = found.contents.withLock({ $0 }) {
             let plan = await plan(for: file.deletingPathExtension().lastPathComponent, contents, file: file)
             let planned = BookChapters(readingOrder: contents.readingOrder, tableOfContents: contents.tableOfContents,
@@ -147,8 +152,8 @@ private nonisolated enum BookPages {
     ///   has said. nil: the files' own `BookChapters.hiddenFiles`.
     static func prepare(found: FoundChapters, hiding: Set<String>? = nil) -> Publication.Builder.Transform {
         { manifest, container, _ in
-            // A PDF is one file of pages. Until Uday decides how a PDF gets chapters,
-            // it is one chapter, whatever its outline says, and stays as it is.
+            // A PDF is one file of pages, and stays as it is. `ReadiumBookOpener.open` gives it
+            // its chapters from PDFKit (ticket 2.3.3); this one chapter only says it opened.
             if manifest.metadata.conformsTo.contains(.pdf) {
                 let pages = BookChapters(
                     readingOrder: manifest.readingOrder.map { ReadiumBookOpener.href($0.url()) },

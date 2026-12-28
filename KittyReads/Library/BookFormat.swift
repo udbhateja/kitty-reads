@@ -5,8 +5,8 @@ import UniformTypeIdentifiers
 /// its format's extension, such as "gutenberg-2852.epub" or "own-3f9c0a1b2c3d4e5f.epub".
 nonisolated enum BookFormat: String, CaseIterable, Sendable {
     case epub
-    /// A PDF has pages, not text that flows, and no chapters the app can trust yet,
-    /// so the AI member stays off for it (ticket 2.3.1).
+    /// A PDF has pages, not text that flows. Its chapters come from its outline, or blocks
+    /// of 15 pages, and the AI member reads its pages with words (ticket 2.3.3).
     case pdf
 
     /// The kinds "Add my own EPUB or PDF" takes from Files.

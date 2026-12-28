@@ -8,6 +8,7 @@ import SwiftUI
 /// names give the story away. Tapping a later chapter opens the skip message.
 ///
 /// Under the reader's chapter: "Quiz me on Chapters 1 and 2", once Chapter 1 is finished.
+/// Never for a PDF (ticket 2.3.3).
 struct ChapterListView: View {
     let model: ReaderModel
     /// "Quiz me on…". The reader closes the list and opens the quiz.
@@ -64,7 +65,7 @@ struct ChapterListView: View {
                 ChapterListRow(row: row) { tapped(row) }
                     .id(row.number)
                 // Right above the hidden chapters, so it moves down with the reader's chapter.
-                if row.number == model.reachedListed, let words = QuizWords.quizMe(finished: model.finishedListed) {
+                if row.number == model.reachedListed, !model.isPDF, let words = QuizWords.quizMe(finished: model.finishedListed) {
                     QuizMeButton(title: words, action: onQuiz)
                 }
             }
