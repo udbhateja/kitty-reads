@@ -680,15 +680,24 @@ struct ReaderFilesTests {
         let (plain, plainPages) = try await open()
         #expect(plainPages == plain.chapters.readerFiles)
         #expect(plainPages.allSatisfy { !$0.hasSuffix("contents.xhtml") }, "no chapter in it: it stays hidden")
-
-        // A plan with a chapter in "Contents", as the AI might give.
         let chapter1 = try #require(plainPages.first { $0.hasSuffix("chapter1.xhtml") })
         let base = String(chapter1.dropLast("chapter1.xhtml".count))
         let saved = try #require(store.saved(for: "mystery-book"))
-        try store.save(ChapterPlan(picks: [pick(base + "contents.xhtml", "Before"), pick(base + "chapter1.xhtml#ch1", "The Dog"),
-                                           pick(base + "chapter2.xhtml#ch2", "The Answer")], source: .ai),
-                       for: "mystery-book", contentsKey: saved.contentsKey)
+        func plan(_ first: String) throws {
+            try store.save(ChapterPlan(picks: [pick(base + first, "Before"), pick(base + "chapter1.xhtml#ch1", "The Dog"),
+                                               pick(base + "chapter2.xhtml#ch2", "The Answer")], source: .ai),
+                           for: "mystery-book", contentsKey: saved.contentsKey)
+        }
 
+        // A plan with the "Contents" page itself as a chapter: it stays hidden, and is no chapter.
+        try plan("contents.xhtml")
+        let (shut, shutPages) = try await open()
+        #expect(shutPages == shut.chapters.readerFiles)
+        #expect(shutPages.count == 3)
+        #expect(shut.chapters.listed.map(\.name) == ["The Dog", "The Answer"])
+
+        // A plan with a chapter after the printed contents, in its file: it stays in the reader.
+        try plan("contents.xhtml#after")
         let (opened, pages) = try await open()
         #expect(pages.count == 4)
         #expect(pages == opened.chapters.readerFiles)
@@ -698,7 +707,54 @@ struct ReaderFilesTests {
             == opened.chapters.listed.map { String(($0.href ?? "").prefix { $0 != "#" }) })
         #expect(pages[try #require(opened.chapters.listed.first).startFile].hasSuffix("contents.xhtml"))
         // A jump by chapter, like the club's or "Next chapter", lands on that chapter's page.
-        #expect(opened.chapters.chapters.map { pages[$0.startFile] }.map { $0.hasSuffix("chapter1.xhtml") || $0.hasSuffix("chapter2.xhtml") } == [true, true])
+        #expect(pages[try #require(opened.chapters.chapters.first).startFile].hasSuffix("chapter1.xhtml"))
         #expect(pages[try #require(opened.chapters.chapters.last).startFile].hasSuffix("chapter2.xhtml"))
+    }
+}
+
+/// PR #6 review: the "Contents" file stays in the reader only for a chapter after the printed
+/// contents. A title page in the same file is no chapter, and the page with every name stays hidden.
+struct ContentsFileTests {
+    private let files = ["cover.xhtml", "h-0.xhtml", "h-1.xhtml", "h-2.xhtml", "license.xhtml"]
+
+    /// The Age of Innocence: Book I's chapters under CONTENTS, Chapter I in its file.
+    @Test func aChapterAfterThePrintedContentsKeepsItsFile() {
+        let chapters = BookChapters(
+            readingOrder: files,
+            tableOfContents: [
+                .init(title: "The Age of Innocence", href: "h-0.xhtml#title"),
+                .init(title: "CONTENTS", href: "h-0.xhtml#contents", children: [
+                    .init(title: "I.", href: "h-0.xhtml#c1"),
+                    .init(title: "II.", href: "h-1.xhtml#c2"),
+                ]),
+                .init(title: "III.", href: "h-2.xhtml#c3"),
+                license,
+            ],
+            bookTitle: "The Age of Innocence",
+            plan: ChapterPlan(picks: [pick("h-0.xhtml#c1"), pick("h-1.xhtml#c2"), pick("h-2.xhtml#c3")], source: .ai)
+        )
+        #expect(chapters.hiddenFiles.isEmpty)
+        #expect(chapters.listed.map { chapters.readerFiles[$0.startFile] } == ["h-0.xhtml", "h-1.xhtml", "h-2.xhtml"])
+    }
+
+    /// The Scarlet Letter (33): the plan's Chapter 1 is the title page, above the printed contents.
+    @Test func aTitlePageInTheContentsFileIsNoChapter() {
+        let chapters = BookChapters(
+            readingOrder: files,
+            tableOfContents: [
+                .init(title: "The Scarlet Letter", href: "h-0.xhtml#title"),
+                .init(title: "Contents", href: "h-0.xhtml#contents"),
+                .init(title: "THE CUSTOM-HOUSE", href: "h-1.xhtml#a"),
+                .init(title: "I. THE PRISON DOOR", href: "h-2.xhtml#b"),
+                license,
+            ],
+            bookTitle: "The Scarlet Letter",
+            plan: ChapterPlan(picks: [pick("h-0.xhtml#title", "The Scarlet Letter"), pick("h-1.xhtml#a", "THE CUSTOM-HOUSE"),
+                                      pick("h-2.xhtml#b", "I. THE PRISON DOOR")], source: .ai)
+        )
+        #expect(chapters.hiddenFiles == ["h-0.xhtml"])
+        #expect(chapters.listed.map(\.name) == ["THE CUSTOM-HOUSE", "I. THE PRISON DOOR"])
+        #expect(chapters.listed.map(\.number) == [1, 2])
+        #expect(chapters.listed.map { chapters.readerFiles[$0.startFile] } == ["h-1.xhtml", "h-2.xhtml"])
     }
 }

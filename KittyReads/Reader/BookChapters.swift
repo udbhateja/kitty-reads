@@ -99,6 +99,7 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
 
         // The title page and "Contents" at the start, and every file before them.
         let contents = entries.prefix(6).lastIndex { Self.isContents($0.entry.title) }
+        let contentsHref = contents.map { entries[$0].entry.href }
         let titlePage = entries.first.map { Self.isBookTitle($0.entry.title, bookTitle) } == true ? 0 : nil
         var contentsFile: Int?
         var firstChapterHref: String?
@@ -151,9 +152,26 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
             }
         }
 
-        // A listed chapter can start in the "Contents" file (The Age of Innocence nests Book I's
-        // chapters under it): then that file stays in the reader.
-        if let hidden = contentsFile, let listed, listed.contains(where: { $0.startFile == hidden }) { contentsFile = nil }
+        // A listed chapter can start in the "Contents" file after the printed contents: The Age of
+        // Innocence nests Book I's chapters under its CONTENTS entry, and Chapter I starts in that
+        // file. Then the file stays in the reader. A pick in it before the contents, like the title
+        // page, is no chapter: it is left out, so the printed contents, with every chapter's name,
+        // stays hidden (PR #6 review). The contents entries are in book order, so they tell which
+        // comes first; a pick that isn't one of them counts as a chapter.
+        if let hidden = contentsFile, let all = listed, all.contains(where: { $0.startFile == hidden }) {
+            let order = Self.flattened(tableOfContents).map(\.href)
+            let contentsAt = contentsHref.flatMap { order.firstIndex(of: $0) } ?? -1
+            let storyInIt = all.contains { $0.startFile == hidden && (order.firstIndex(of: $0.href ?? "") ?? .max) > contentsAt }
+            if storyInIt {
+                contentsFile = nil
+            } else {
+                let kept = all.filter { $0.startFile != hidden }
+                listed = kept.isEmpty ? nil : kept.enumerated().map { offset, chapter in
+                    Chapter(number: offset + 1, title: chapter.title, startFile: chapter.startFile,
+                            href: chapter.href, givenName: chapter.givenName)
+                }
+            }
+        }
 
         // The license only ends the last chapter if it comes after it.
         let lastStart = chapters.last?.startFile ?? 0
@@ -354,6 +372,11 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
     /// The file part of an href, without "#fragment".
     private static func file(_ href: String) -> String {
         String(href.prefix { $0 != "#" })
+    }
+
+    /// Every contents entry with the ones under it, in book order.
+    private static func flattened(_ entries: [Entry]) -> [Entry] {
+        entries.flatMap { [$0] + flattened($0.children ?? []) }
     }
 
     /// Gutenberg's own license at the end of every book.
