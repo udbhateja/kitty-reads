@@ -112,10 +112,10 @@ final class ReaderModel {
         return opened.chapters
     }
 
-    /// "Chapter 2 of 15". nil until the book is open.
+    /// "Chapter 2 of 15", as the book counts its chapters. nil until the book is open.
     var chapterText: String? {
         guard let chapters else { return nil }
-        return "Chapter \(currentChapter) of \(chapters.count)"
+        return "Chapter \(currentListed) of \(chapters.listed.count)"
     }
 
     /// The one progress bar for the whole book, from 0 to 1.
@@ -123,16 +123,72 @@ final class ReaderModel {
         chapters?.bookProgress(chapter: currentChapter, fraction: chapterFraction) ?? 0
     }
 
-    /// The chapter on screen, for the header. nil until the book is open.
+    /// The chapter on screen, for the header, as the book counts it. nil until the book is open.
     var currentChapterInfo: BookChapters.Chapter? {
-        guard let chapters, chapters.count > 0 else { return nil }
-        return chapters.chapters[min(currentChapter, chapters.count) - 1]
+        guard let listed = chapters?.listed, !listed.isEmpty else { return nil }
+        return listed[min(currentListed, listed.count) - 1]
     }
 
-    /// The chapter list. Names of later chapters are never in it.
+    /// The chapter list, as the book counts its chapters. Names of later chapters are never in it.
     var chapterRows: [ChapterRow] {
         guard let chapters else { return [] }
-        return ChapterRow.rows(names: chapters.chapters.map(\.name), progress: progress)
+        return ChapterRow.rows(names: chapters.listed.map(\.name), current: currentListed, reached: reachedListed)
+    }
+
+    // MARK: The book's own chapters (ticket 3.7)
+
+    /// The chapter on screen as the book itself counts it (`BookChapters.listed`).
+    /// The header, the chapter list and Home show this number. Everything else uses `currentChapter`.
+    var currentListed: Int {
+        guard let chapters else { return 1 }
+        let fallback = chapters.listedReached(byChapter: progress.open)
+        return min(max(progress.listedOpen ?? fallback, 1), max(chapters.listed.count, 1))
+    }
+
+    /// The furthest listed chapter reached. Names of later ones stay hidden.
+    var reachedListed: Int {
+        guard let chapters else { return 1 }
+        return max(progress.listedReached ?? 1, currentListed, chapters.listedReached(byChapter: progress.reached))
+    }
+
+    /// The last listed chapter the quiz covers, or 0 when nothing is finished.
+    var finishedListed: Int {
+        chapters?.lastListed(throughChapter: progress.finished) ?? 0
+    }
+
+    /// In the file on screen, how many listed chapters start above the middle of the screen,
+    /// as the page last said. nil until it says, and for a file with one start or none.
+    private var passedOnPage: (file: String, passed: Int)?
+
+    /// The page says how many of the listed chapters that start in `href` the reader has passed.
+    func passedListed(_ passed: Int, in href: String) {
+        guard let chapters, let listed = chapters.listedChapter(at: href, passed: passed) else { return }
+        passedOnPage = (Self.file(href), passed)
+        guard pageHref.map(Self.file) == Self.file(href) else { return }
+        let before = progress
+        progress.show(listed: listed)
+        save(place: nil, progress: progress != before ? progress : nil)
+    }
+
+    /// The listed chapter at a place the page hasn't measured yet: the one on screen when
+    /// it starts in this file, else a guess from how far into the file, until the page says.
+    private func guessListed(at place: ReadingPlace) {
+        guard let chapters, let before = chapters.listedBefore(place.href) else { return }
+        let here = chapters.listedStarts(in: place.href).count
+        let listed: Int
+        if here <= 1 {
+            listed = max(before + here, 1)
+        } else if let open = progress.listedOpen, (before + 1...before + here).contains(open) {
+            listed = open
+        } else {
+            let fraction = min(max(place.progression ?? 0, 0), 0.999)
+            listed = before + 1 + Int(fraction * Double(here))
+        }
+        progress.show(listed: listed)
+    }
+
+    private static func file(_ href: String) -> String {
+        String(href.prefix { $0 != "#" })
     }
 
     /// For the skip message's words: the book is a club book.
@@ -210,10 +266,16 @@ final class ReaderModel {
         guard case .reading(let opened, _) = phase else { return }
 
         let before = progress
+        if pageHref.map(Self.file) != Self.file(place.href) { passedOnPage = nil }
         pageHref = place.href
         if let chapter = opened.chapters.chapter(at: place.href) {
             progress.go(to: chapter)
             chapterFraction = opened.chapters.fraction(at: place.href, progression: place.progression ?? 0)
+        }
+        if let passed = passedOnPage?.passed, let listed = opened.chapters.listedChapter(at: place.href, passed: passed) {
+            progress.show(listed: listed)
+        } else {
+            guessListed(at: place)
         }
         save(place: place, progress: progress != before ? progress : nil)
     }
@@ -287,14 +349,28 @@ final class ReaderModel {
     /// They count as Chapter 1, so its row is the current one, but tapping it must still open
     /// the story (ticket 10.5).
     var isBeforeChapterOne: Bool {
-        guard let chapters, let pageHref, chapters.chapter(at: pageHref) != nil else { return false }
-        return chapters.storyChapter(at: pageHref) == nil
+        guard let chapters, let pageHref, chapters.chapter(at: pageHref) != nil,
+              chapters.listedBefore(pageHref) == 0
+        else { return false }
+        // Chapter 1 starts further on in this file, like after Pride and Prejudice's title page.
+        if !chapters.listedStarts(in: pageHref).isEmpty {
+            return passedOnPage?.file == Self.file(pageHref) && passedOnPage?.passed == 0
+        }
+        return true
     }
 
-    /// The skip message for a tapped chapter, or nil when it is already reached
-    /// and opens with no message.
-    func skipOffer(for chapter: Int) -> SkipOffer? {
-        SkipOffer(tapped: chapter, progress: progress)
+    /// The skip message for a tapped row of the chapter list (a listed chapter), or nil when
+    /// it is already reached and opens with no message.
+    func skipOffer(for listed: Int) -> SkipOffer? {
+        SkipOffer(tapped: listed, current: currentListed, reached: reachedListed)
+    }
+
+    /// Shows the start of a listed chapter, a row of the chapter list. Like `go(toChapter:)`,
+    /// going later is never blocked.
+    func go(toListed number: Int) {
+        guard let chapters, (1...chapters.listed.count).contains(number) else { return }
+        let target = chapters.listed[number - 1]
+        go(toChapter: chapters.chapter(ofListed: number), link: target.href, file: target.startFile, listed: number)
     }
 
     /// Shows the start of a chapter, or where `link` points in it. Going to a later chapter
@@ -302,14 +378,28 @@ final class ReaderModel {
     /// club may use them.
     /// Chapter 1 starts where the story starts, also when the title page is in its file.
     func go(toChapter chapter: Int, link: String? = nil) {
+        go(toChapter: chapter, link: link, file: nil, listed: nil)
+    }
+
+    /// - Parameters:
+    ///   - file: where the jump lands, when not at the chapter's first file.
+    ///   - listed: the listed chapter it shows, when known.
+    private func go(toChapter chapter: Int, link: String?, file: Int?, listed: Int?) {
         guard let chapters, (1...chapters.count).contains(chapter) else { return }
         let link = link ?? (chapter == 1 ? chapters.firstChapterHref : nil)
         let before = progress
         progress.go(to: chapter)
         chapterFraction = 0
+        passedOnPage = nil
+        if let listed {
+            progress.show(listed: listed)
+        } else if link == nil {
+            // The chapter's start: the listed chapter there.
+            progress.show(listed: max(chapters.listedReached(byChapter: chapter), 1))
+        }
         jump = ChapterJump(
             chapter: chapter,
-            file: chapters.chapters[chapter - 1].startFile,
+            file: file ?? chapters.chapters[chapter - 1].startFile,
             serial: (jump?.serial ?? 0) + 1,
             link: link
         )

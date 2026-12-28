@@ -26,21 +26,34 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         /// so the AI member goes no further than the reader has read (`ChapterProgress.spot`).
         /// nil for the rest.
         var parts: [Entry]? = nil
+        /// Only in `listed`: where the chapter starts, "#fragment" and all.
+        var href: String? = nil
+        /// Only in `listed`: the chapter's name when the book gives it apart from its title,
+        /// like "MARLEY'S GHOST." under "STAVE ONE.".
+        var givenName: String? = nil
 
         /// The title without "Chapter 2." in front, because the number shows on its own.
         /// "Chapter 2. The Curse of the Baskervilles" gives "The Curse of the Baskervilles".
         /// Empty when the title is only a number, like "CHAPTER 2".
-        var name: String { BookChapters.name(fromTitle: title) }
+        var name: String { givenName ?? BookChapters.name(fromTitle: title) }
     }
 
-    /// One top-level entry of the book's table of contents.
+    /// One entry of the book's table of contents.
     nonisolated struct Entry: Codable, Sendable, Equatable {
         let title: String
         /// The file it points to. A "#fragment" at the end is fine.
         let href: String
+        /// The entries under it, like the chapters of "VOLUME ONE". nil when it has none.
+        var children: [Entry]? = nil
     }
 
+    /// The book's files, each counted as one chapter or with the files after it, as above.
+    /// The whole app counts these: saved progress, the AI member, the quiz and the club.
     let chapters: [Chapter]
+    /// The chapters as the book itself counts them (ticket 3.7), for the chapter list,
+    /// the header and Home: from the book's `ChapterPlan`. nil when it has none yet, or
+    /// the plan doesn't fit this book: `listed` is then `chapters`, as before.
+    private let listedChapters: [Chapter]?
     /// The book's own "Contents" page. It shows the names of later chapters, so
     /// the reader leaves it out (agreed with Uday, 25 Dec 2026). The chapter list does its job.
     let hiddenFiles: Set<String>
@@ -67,7 +80,8 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
     ///     The reader then leaves out `hiddenFiles` from it.
     ///   - tableOfContents: the top-level entries, in book order.
     ///   - bookTitle: used to spot the title page when the book has no "Contents" entry.
-    init(readingOrder: [String], tableOfContents: [Entry], bookTitle: String?) {
+    ///   - plan: the chapters the list shows, from `ChapterPlanner` or the AI. nil for the files.
+    init(readingOrder: [String], tableOfContents: [Entry], bookTitle: String?, plan: ChapterPlan? = nil) {
         let files = readingOrder.map(Self.file)
 
         // Each entry with the index of its file. Entries for files not in the book are dropped.
@@ -104,7 +118,7 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         // One chapter per file. An entry that points back to an earlier file is skipped.
         var chapters: [Chapter] = []
         for (entry, file) in entries where file > (chapters.last?.startFile ?? -1) {
-            let inFile = entries.filter { $0.file == file }.map(\.entry)
+            let inFile = entries.filter { $0.file == file }.map { Entry(title: $0.entry.title, href: $0.entry.href) }
             chapters.append(Chapter(
                 number: chapters.count + 1,
                 title: entry.title.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -121,6 +135,22 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
 
         self.firstChapterHref = firstChapterHref
 
+        // The chapters the list shows. Each pick must start in one of the book's files.
+        var listed: [Chapter]?
+        if let plan, !plan.picks.isEmpty {
+            let starts = plan.picks.map { files.firstIndex(of: Self.file($0.href)) }
+            if starts.allSatisfy({ $0 != nil }) {
+                listed = zip(plan.picks, starts).enumerated().map { offset, pair in
+                    Chapter(number: offset + 1, title: pair.0.name, startFile: pair.1!,
+                            href: pair.0.href, givenName: pair.0.name)
+                }
+            }
+        }
+
+        // A listed chapter can start in the "Contents" file (The Age of Innocence nests Book I's
+        // chapters under it): then that file stays in the reader.
+        if let hidden = contentsFile, let listed, listed.contains(where: { $0.startFile == hidden }) { contentsFile = nil }
+
         // The license only ends the last chapter if it comes after it.
         let lastStart = chapters.last?.startFile ?? 0
         var end = files.count
@@ -133,6 +163,7 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         guard let contentsFile else {
             self.files = files
             self.chapters = chapters
+            self.listedChapters = listed
             self.hiddenFiles = []
             self.endFile = end
             return
@@ -145,7 +176,87 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         self.chapters = chapters.map {
             Chapter(number: $0.number, title: $0.title, startFile: shown($0.startFile), parts: $0.parts)
         }
+        self.listedChapters = listed?.map {
+            Chapter(number: $0.number, title: $0.title, startFile: shown($0.startFile),
+                    href: $0.href, givenName: $0.givenName)
+        }
         self.endFile = shown(end)
+    }
+
+    // MARK: The book's own chapters (ticket 3.7)
+
+    /// The chapters as the book itself counts them, Chapter 1 first: the chapter list,
+    /// the header and Home show these. Several can start in one file, like Chapters I to X
+    /// of Pride and Prejudice, and one can start in the middle of `chapters`' chapter.
+    /// Each has its `href`, and `startFile` is its file.
+    ///
+    /// Where the book's contents don't show its chapters clearly, these are `chapters`.
+    var listed: [Chapter] {
+        if let listedChapters { return listedChapters }
+        return chapters.map {
+            var chapter = $0
+            chapter.parts = nil
+            chapter.href = $0.number == 1 ? firstChapterHref ?? files[$0.startFile] : files[$0.startFile]
+            return chapter
+        }
+    }
+
+    /// Where the listed chapters that start in a file begin: each one's "#fragment" without
+    /// the "#", or "" for the top of the file. Empty for a file where none starts.
+    func listedStarts(in href: String) -> [String] {
+        guard let index = files.firstIndex(of: Self.file(href)) else { return [] }
+        return listed.filter { $0.startFile == index }.map { chapter in
+            let link = chapter.href ?? ""
+            return link.firstIndex(of: "#").map { String(link[link.index(after: $0)...]) } ?? ""
+        }
+    }
+
+    /// The listed chapter at a place: the last one that starts before it.
+    /// The cover and title page count as Chapter 1.
+    /// - Parameters:
+    ///   - href: the file the place is in. A "#fragment" at the end is fine.
+    ///   - passed: how many of the listed chapters that start in this file (`listedStarts`)
+    ///     start above the place. nil when not known: then the first one in the file.
+    /// - Returns: nil when the file is not part of the book.
+    func listedChapter(at href: String, passed: Int?) -> Int? {
+        guard let index = files.firstIndex(of: Self.file(href)) else { return nil }
+        let before = listed.count { $0.startFile < index }
+        let here = listed.count { $0.startFile == index }
+        let passed = min(max(passed ?? min(here, 1), 0), here)
+        return max(before + passed, 1)
+    }
+
+    /// How many listed chapters start in files before this one. nil when the file is not
+    /// part of the book.
+    func listedBefore(_ href: String) -> Int? {
+        guard let index = files.firstIndex(of: Self.file(href)) else { return nil }
+        return listed.count { $0.startFile < index }
+    }
+
+    /// The `chapters` chapter that listed chapter `number` starts in.
+    func chapter(ofListed number: Int) -> Int {
+        let all = listed
+        guard !all.isEmpty else { return 1 }
+        let start = all[min(max(number, 1), all.count) - 1].startFile
+        return chapters.last(where: { $0.startFile <= start })?.number ?? 1
+    }
+
+    /// The listed chapters up to the start of `chapters` chapter `number`: those that start
+    /// before its file, and the first one in its file. Reaching that chapter reaches these.
+    func listedReached(byChapter number: Int) -> Int {
+        guard (1...max(count, 1)).contains(number), count > 0 else { return 0 }
+        let start = chapters[number - 1].startFile
+        let all = listed
+        return all.count { $0.startFile < start } + (all.contains { $0.startFile == start } ? 1 : 0)
+    }
+
+    /// The last listed chapter inside `chapters` chapters 1 to `number`, or 0 for none.
+    /// The quiz on those chapters covers these.
+    func lastListed(throughChapter number: Int) -> Int {
+        guard number >= 1 else { return 0 }
+        guard number < count else { return listed.count }
+        let next = chapters[number].startFile
+        return listed.count { $0.startFile < next }
     }
 
     /// How far into its chapter a place is, from 0 (its start) to 1 (its end).
@@ -252,10 +363,18 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
         ["contents", "table of contents"].contains(plain(title))
     }
 
-    /// "Chapter I.", "II. The Curse" or just "IV": the title of a numbered chapter.
+    /// "Chapter I.", "II. The Curse", just "IV", or "STAVE ONE.": the title of a numbered chapter.
     private static func isNumbered(_ title: String) -> Bool {
         let oneLine = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return name(fromTitle: oneLine) != oneLine || oneLine.wholeMatch(of: #/\d+\.?|(?i:[ivxl]+)\.?/#) != nil
+            || matches(oneLine, "^(chapter|stave)\\s+(\(cardinal))\\b")
+    }
+
+    private static let cardinal = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+        + "thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty"
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private static func isBookTitle(_ title: String, _ bookTitle: String?) -> Bool {
@@ -269,7 +388,8 @@ nonisolated struct BookChapters: Codable, Sendable, Equatable {
     static func name(fromTitle title: String) -> String {
         let oneLine = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         // "Chapter" and a number, with or without a mark after it.
-        let withWord = #/^(?i:chapter\s+(?:\d+|[ivxlcdm]+))\b\s*[.:—–-]?\s*/#
+        // "Chapter i. — The introduction" keeps no dash either.
+        let withWord = #/^(?i:chapter\s+(?:\d+|[ivxlcdm]+))\b\s*[.:—–-]?\s*(?:[—–-]\s*)?/#
         // A number alone needs a mark after it, so "I Remember" keeps its "I".
         // Only real Roman numbers count, so "Mill: The Floss" keeps its "Mill".
         let numberOnly = #/^(?:\d+|(?i:m{0,4}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})))[.:]\s+/#

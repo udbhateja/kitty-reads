@@ -3,7 +3,8 @@ import Foundation
 /// The Home the app uses.
 enum AppHome {
     static func make() -> HomeModel {
-        HomeModel(shelf: PhoneBookShelf(), clubs: makeClubs(), network: makeNetwork())
+        HomeModel(shelf: PhoneBookShelf(finder: ChapterFinder(server: SupabaseBackend.app)),
+                  clubs: makeClubs(), network: makeNetwork())
     }
 
     private static func makeClubs() -> MyClubs {

@@ -14,10 +14,18 @@ nonisolated struct SkipOffer: Sendable, Equatable {
 
     /// nil when the tapped chapter is already reached: open it with no message.
     init?(tapped chapter: Int, progress: ChapterProgress) {
-        guard chapter > progress.reached else { return nil }
-        from = progress.open
+        self.init(tapped: chapter, current: progress.open, reached: progress.reached)
+    }
+
+    /// nil when the tapped chapter is already reached: open it with no message.
+    /// - Parameters:
+    ///   - current: the chapter on screen now.
+    ///   - reached: the furthest chapter reached.
+    init?(tapped chapter: Int, current: Int, reached: Int) {
+        guard chapter > reached else { return nil }
+        from = current
         to = chapter
-        unlocks = (progress.reached + 1)...chapter
+        unlocks = (reached + 1)...chapter
     }
 
     /// "Go to Chapter 5?"

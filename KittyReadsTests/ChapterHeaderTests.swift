@@ -258,7 +258,7 @@ struct ChapterReaderTests {
         // The AI member, quiz and club see it at once, without the reader.
         await reader.saved()
         let saved = try await ChapterProgressStore(folder: folder).progress(for: FakeBookOpener.sampleBook.id)
-        #expect(saved == ChapterProgress(reached: 3, open: 3))
+        #expect(saved == ChapterProgress(reached: 3, open: 3, listedOpen: 3, listedReached: 3))
     }
 
     @Test func goingBackKeepsReached() async {

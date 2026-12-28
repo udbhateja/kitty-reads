@@ -21,6 +21,10 @@ nonisolated enum ServerLimits {
     static let translateLine = 300
     /// `MAX_IMAGE_BYTES` in read-page: the biggest picture of a PDF page it takes.
     static let pageImage = 1_500_000
+    /// How many contents entries find-chapters takes: `LIMITS.find_chapters.entries`.
+    static let chapterEntries = 600
+    /// The longest printed "Contents" page find-chapters takes: `LIMITS.find_chapters.printed`.
+    static let printedContents = 10_000
     /// How many passages ask takes.
     static let passages = 10
     /// `MAX_VOICE_TEXT`: the longest reply the voice reads (SPEC.md: spoken replies up to 1,000 characters).

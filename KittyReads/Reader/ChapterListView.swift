@@ -27,7 +27,7 @@ struct ChapterListView: View {
                         .padding(.bottom, 34)
                 }
                 .padding(.top, -TornEdge.depth)
-                .onAppear { reader.scrollTo(model.currentChapter, anchor: .center) }
+                .onAppear { reader.scrollTo(model.currentListed, anchor: .center) }
             }
         }
         .background(Color.page)
@@ -63,7 +63,7 @@ struct ChapterListView: View {
                 ChapterListRow(row: row) { tapped(row) }
                     .id(row.number)
                 // Right above the hidden chapters, so it moves down with the reader's chapter.
-                if row.number == model.reachedChapter, let words = QuizWords.quizMe(finished: model.finishedChapter) {
+                if row.number == model.reachedListed, let words = QuizWords.quizMe(finished: model.finishedListed) {
                     QuizMeButton(title: words, action: onQuiz)
                 }
             }
@@ -84,8 +84,9 @@ struct ChapterListView: View {
         }
     }
 
-    private func go(to chapter: Int) {
-        model.go(toChapter: chapter)
+    /// `listed`: a row's number, as the book counts its chapters.
+    private func go(to listed: Int) {
+        model.go(toListed: listed)
         dismiss()
     }
 

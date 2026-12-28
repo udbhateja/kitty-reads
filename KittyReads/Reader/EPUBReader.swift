@@ -46,6 +46,11 @@ struct EPUBReader: UIViewControllerRepresentable {
     /// Whether a flick may turn to the file `href` from anywhere on the page, not only at
     /// its end or top. `ReaderModel.turnsFreely(to:)` decides.
     var turnsFreely: (_ href: String) -> Bool = { _ in false }
+    /// Where the chapters that start in a file begin, as `BookChapters.listedStarts` gives them,
+    /// when the page should tell which of them the reader has passed. Empty: nothing to ask.
+    var listedStarts: (_ href: String) -> [String] = { _ in [] }
+    /// How many of `listedStarts` start above the middle of the screen (ticket 3.7).
+    var onPassed: (_ href: String, _ passed: Int) -> Void = { _, _ in }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -72,6 +77,8 @@ struct EPUBReader: UIViewControllerRepresentable {
         coordinator.onRead = onRead
         coordinator.onLink = onLink
         coordinator.turnsFreely = turnsFreely
+        coordinator.listedStarts = listedStarts
+        coordinator.onPassed = onPassed
         do {
             let navigator = try EPUBNavigatorViewController(
                 publication: publication,
@@ -109,6 +116,8 @@ struct EPUBReader: UIViewControllerRepresentable {
         coordinator.onRead = onRead
         coordinator.onLink = onLink
         coordinator.turnsFreely = turnsFreely
+        coordinator.listedStarts = listedStarts
+        coordinator.onPassed = onPassed
         guard let navigator = controller as? EPUBNavigatorViewController else { return }
 
         if insets != coordinator.insets {
@@ -158,6 +167,8 @@ struct EPUBReader: UIViewControllerRepresentable {
         var onRead: (String, Int, [String]) -> Void = { _, _, _ in }
         var onLink: (String, Int?) -> Bool = { _, _ in true }
         var turnsFreely: (String) -> Bool = { _ in false }
+        var listedStarts: (String) -> [String] = { _ in [] }
+        var onPassed: (String, Int) -> Void = { _, _ in }
         var look: BookLook?
         var insets = ReaderInsets(chapterStart: 0, other: ReaderInsets.gapUnderHeader)
         var lastJump: Int?
@@ -377,10 +388,16 @@ struct EPUBReader: UIViewControllerRepresentable {
         /// Asked once more when the page gives nothing, such as while it is still loading.
         /// The page only moves when the reader scrolls, so without a second try a reader who
         /// asks before scrolling would get "the book doesn't tell" about their chapter.
+        ///
+        /// Where several chapters start in the file, also asks which of them the reader has passed,
+        /// for the header (ticket 3.7).
         private func findReading(in href: String) {
             readCheck?.cancel()
-            guard followsReading(href) else { return }
+            var reads = followsReading(href)
+            let placeScript = Self.placeScript(starts: listedStarts(href))
+            guard reads || placeScript != nil else { return }
             readCheck = Task { [weak self] in
+                var placed = placeScript == nil
                 for wait in Self.readingWaits {
                     do {
                         try await Task.sleep(for: wait)
@@ -388,14 +405,45 @@ struct EPUBReader: UIViewControllerRepresentable {
                         return // The page moved again.
                     }
                     guard let navigator = self?.navigator, self?.textSizePlace.isKeeping == false else { return }
-                    if case .success(let value) = await navigator.evaluateJavaScript(Self.readingScript),
+                    if !placed, let placeScript,
+                       case .success(let value) = await navigator.evaluateJavaScript(placeScript),
+                       let passed = value as? Int {
+                        self?.onPassed(href, passed)
+                        placed = true
+                    }
+                    if reads, case .success(let value) = await navigator.evaluateJavaScript(Self.readingScript),
                        let found = value as? [Any], found.count == 2,
                        let paragraph = found[0] as? Int, let starts = found[1] as? [String] {
                         self?.onRead(href, paragraph, starts)
-                        return
+                        reads = false
                     }
+                    if !reads && placed { return }
                 }
             }
+        }
+
+        /// Gives how many of `starts` begin above the middle of the screen, or null while the page
+        /// loads. A start is an element's id, or "" for the top of the file. The ids come from the
+        /// book, so they go into the script as JSON, never as code. nil when there is nothing to ask.
+        private static func placeScript(starts: [String]) -> String? {
+            guard !starts.isEmpty,
+                  let data = try? JSONEncoder().encode(starts.map { $0.removingPercentEncoding ?? $0 })
+            else { return nil }
+            let ids = String(decoding: data, as: UTF8.self)
+            return """
+            (() => {
+              if (document.readyState !== "complete" || window.innerHeight <= 0) return null;
+              let passed = 0;
+              for (const id of \(ids)) {
+                if (id !== "") {
+                  const start = document.getElementById(id) || document.getElementsByName(id)[0];
+                  if (!start || start.getBoundingClientRect().top > window.innerHeight / 2) break;
+                }
+                passed++;
+              }
+              return passed;
+            })()
+            """
         }
 
         /// How long to wait before each try of `readingScript`.
