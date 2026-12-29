@@ -132,8 +132,9 @@ Sarvam credits are shared, so the server has daily limits. They reset at midnigh
 | Lines translated (up to 300 characters each) | 30 | 150 |
 | Meeting recaps (up to 10 minutes each) | 1 | 5 |
 | Scanned pages read | 20 | 100 |
+| New chapter lists from the AI | 5 | 50 |
 
-Finding a question's language is counted on its own, with the same limit as AI questions.
+Finding a question's language is counted on its own, with the same limit as AI questions. A free book's chapter list is saved, so the AI makes it only once for everyone.
 
 To change them, edit `LIMITS` in [`supabase/functions/_shared/server.ts`](supabase/functions/_shared/server.ts) and deploy the functions again.
 
