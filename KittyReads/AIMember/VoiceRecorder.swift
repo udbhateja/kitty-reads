@@ -1,5 +1,4 @@
 import AVFoundation
-import OSLog
 
 /// May the app use the microphone?
 nonisolated enum MicPermission: Sendable {
@@ -26,8 +25,8 @@ protocol VoiceRecorder: AnyObject {
     var permission: MicPermission { get }
     /// Shows the iPhone's question about the microphone. True when the reader allows it.
     func askPermission() async -> Bool
-    /// Starts recording.
-    func start() throws
+    /// Starts recording. Throws `CancellationError` when the task is cancelled before it starts.
+    func start() async throws
     /// Stops, and gives back what was recorded.
     func stop() throws -> VoiceRecording
     /// Stops, and throws the recording away.
@@ -44,8 +43,6 @@ final class PhoneVoiceRecorder: VoiceRecorder {
     private var meter: Task<Void, Never>?
     private let file = URL.temporaryDirectory.appending(path: "spoken-question.m4a")
 
-    private static let log = Logger(subsystem: "app.kittyreads.bookclub", category: "Voice")
-
     var permission: MicPermission {
         switch AVAudioApplication.shared.recordPermission {
         case .granted: .allowed
@@ -58,21 +55,25 @@ final class PhoneVoiceRecorder: VoiceRecorder {
         await AVAudioApplication.requestRecordPermission()
     }
 
-    func start() throws {
+    func start() async throws {
         cancel()
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-        try session.setActive(true)
-        let recorder = try AVAudioRecorder(url: file, settings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 16_000,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderBitRateKey: 32_000,
-        ])
-        recorder.isMeteringEnabled = true
-        guard recorder.record() else {
+        try await AudioSession.shared.begin(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        let recorder: AVAudioRecorder
+        do {
+            recorder = try await AudioSession.shared.recorder(to: file)
+        } catch {
             endSession()
-            throw AppError.other("The microphone didn't start.")
+            throw error
+        }
+        do {
+            // Thrown away while the microphone got ready.
+            try Task.checkCancellation()
+            recorder.isMeteringEnabled = true
+            guard recorder.record() else { throw AppError.other("The microphone didn't start.") }
+        } catch {
+            recorder.deleteRecording()
+            endSession()
+            throw error
         }
         self.recorder = recorder
         startedAt = .now
@@ -118,12 +119,9 @@ final class PhoneVoiceRecorder: VoiceRecorder {
         endSession()
     }
 
+    /// Away from the main thread, like `begin`. The microphone has already stopped.
     private func endSession() {
-        do {
-            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        } catch {
-            Self.log.error("Audio session didn't end: \(error)")
-        }
+        Task { await AudioSession.shared.end() }
     }
 }
 
@@ -156,7 +154,8 @@ final class FakeVoiceRecorder: VoiceRecorder {
         return allows
     }
 
-    func start() throws {
+    func start() async throws {
+        try Task.checkCancellation()
         if let startError { throw startError }
         isRecording = true
     }

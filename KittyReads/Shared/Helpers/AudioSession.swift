@@ -38,6 +38,19 @@ actor AudioSession {
         return player
     }
 
+    /// A recorder into `file`, ready to record: M4A (AAC), 16 kHz, one channel, 32 kbps.
+    /// Spoken questions and meetings use the same settings.
+    func recorder(to file: URL) throws -> sending AVAudioRecorder {
+        let recorder = try AVAudioRecorder(url: file, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 16_000,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 32_000,
+        ])
+        recorder.prepareToRecord()
+        return recorder
+    }
+
     /// One player or recorder is done. When no one is left, the session goes off
     /// and other apps' audio comes back.
     func end() {
