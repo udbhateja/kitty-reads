@@ -104,7 +104,7 @@ One StoreKit test (`pricesAndPurchases`) fails on some simulators, such as our i
 You need a [Supabase](https://supabase.com) project, the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) and a [Sarvam](https://www.sarvam.ai) API key.
 
 1. Create a Supabase project.
-2. In its Authentication settings, turn on anonymous sign-ins.
+2. In its Authentication settings, turn on anonymous sign-ins. For Sign in with Apple, also turn on **Allow manual linking** and the **Apple** provider, with the client ID `app.kittyreads.bookclub`.
 3. In the repo folder, run:
 
 ```bash
