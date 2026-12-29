@@ -37,7 +37,10 @@ The server settings are already in [`Config/App.xcconfig`](Config/App.xcconfig).
 - **Sign in with Apple:** one tap, and your clubs and club chat come back on a new phone. Or **continue as a guest**: type a name, no email or password.
 - **Delete my account:** in Settings. It deletes your account on our server and signs out. Your club messages stay, as "Neha (Deleted)".
 - **Books:** search Project Gutenberg, download a free classic and read it on your phone.
-- **Your own books:** import an EPUB or PDF from Files. The AI is off for PDFs.
+- **Your own books:** import an EPUB or PDF from Files.
+- **PDFs:** Ask works when the pages have real text. Chapters come from the PDF's outline, or in blocks of 15 pages. On a scanned page, tap **Read page** to get its words and hear them.
+- **Real chapters:** the app finds the chapters in an EPUB, even when one file holds many. When it isn't sure, Sarvam picks them from the contents list.
+- **Locked chapter names:** chapters you haven't reached show a lock, not their names.
 - **AI members:** Margo, Quill and Paige answer from the chapters you have reached. Ask from the reader, or select a line.
 - **Translate:** select a line and tap Translate to read it in your language.
 - **Your language:** English, Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia. Answers show in English letters.
