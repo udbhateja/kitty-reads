@@ -75,7 +75,11 @@ actor AudioSession {
     /// One player or recorder is done. When no one is left, the session goes off
     /// and other apps' audio comes back.
     func end(_ use: AudioUse) {
-        users.ended(use)
+        guard users.ended(use) else {
+            // An end with no begin. Turning the session off could stop a voice or the microphone.
+            Self.log.error("Audio session ended more often than it began (\(String(describing: use), privacy: .public))")
+            return
+        }
         guard users.isEmpty else { return }
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -117,10 +121,17 @@ nonisolated struct AudioUsers: Equatable, Sendable {
         }
     }
 
-    mutating func ended(_ use: AudioUse) {
+    /// False when nothing was using it that way: an end with no begin, which changes nothing.
+    @discardableResult
+    mutating func ended(_ use: AudioUse) -> Bool {
         switch use {
-        case .playing: playing = max(0, playing - 1)
-        case .recording: recording = max(0, recording - 1)
+        case .playing:
+            guard playing > 0 else { return false }
+            playing -= 1
+        case .recording:
+            guard recording > 0 else { return false }
+            recording -= 1
         }
+        return true
     }
 }

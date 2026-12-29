@@ -52,4 +52,20 @@ struct AudioSessionTests {
         users.ended(.playing)
         #expect(users.isEmpty)
     }
+
+    @Test func anEndWithNoBeginChangesNothing() {
+        var users = AudioUsers()
+        users.began(.playing)
+        // The microphone never began, so its end mustn't turn the session off under the voice.
+        let micEnded = users.ended(.recording)
+        #expect(!micEnded)
+        #expect(users.playing == 1)
+        #expect(!users.isEmpty)
+        let voiceEnded = users.ended(.playing)
+        #expect(voiceEnded)
+        #expect(users.isEmpty)
+        let endedAgain = users.ended(.playing)
+        #expect(!endedAgain)
+        #expect(users.isEmpty)
+    }
 }
