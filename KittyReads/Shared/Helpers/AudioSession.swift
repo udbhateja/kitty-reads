@@ -51,6 +51,11 @@ actor AudioSession {
         return recorder
     }
 
+    /// Turns the session on again after a phone call, for a recorder that already began.
+    func resume() throws {
+        try AVAudioSession.sharedInstance().setActive(true)
+    }
+
     /// One player or recorder is done. When no one is left, the session goes off
     /// and other apps' audio comes back.
     func end() {

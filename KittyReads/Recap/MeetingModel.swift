@@ -98,7 +98,7 @@ final class MeetingModel {
     func startRecording() async throws {
         try await store.prepareFolder()
         recordedAt = .now
-        try recorder.start(to: store.audioFile(for: id))
+        try await recorder.start(to: store.audioFile(for: id))
         phase = .recording
     }
 
