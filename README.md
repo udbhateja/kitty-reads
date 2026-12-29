@@ -1,5 +1,7 @@
 # Kitty Reads: Book Club
 
+**Website:** https://udbhateja.github.io/kitty-reads/
+
 Start a book club with friends and read a free classic together. Ask an AI member about the book, in your own language, without spoilers.
 
 Built for the Sarvam Year-End Hackathon 2026, Read More Books track.
