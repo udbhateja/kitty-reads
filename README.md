@@ -83,6 +83,8 @@ The app never calls Sarvam directly. Our Supabase Edge Functions in [`supabase/f
 | [`hear-meeting`](supabase/functions/hear-meeting/index.ts) | Turns a meeting recording into text, with the speakers kept apart | Saaras (`saaras:v4`) |
 | [`make-recap`](supabase/functions/make-recap/index.ts) | Writes the summary and who said what | Sarvam 105B |
 | [`read-page`](supabase/functions/read-page/index.ts) | Reads one scanned PDF page | Sarvam Document AI |
+| [`find-chapters`](supabase/functions/find-chapters/index.ts) | Picks a book's real chapters from its contents, when the app's own rules aren't sure | Sarvam 105B |
+| [`delete-account`](supabase/functions/delete-account/index.ts) | Deletes your account | None |
 
 ## Run the tests
 
