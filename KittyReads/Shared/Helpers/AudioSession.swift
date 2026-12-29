@@ -38,6 +38,13 @@ actor AudioSession {
         return player
     }
 
+    /// A player for a recording on the phone, ready to play.
+    func player(contentsOf file: URL) throws -> sending AVAudioPlayer {
+        let player = try AVAudioPlayer(contentsOf: file)
+        player.prepareToPlay()
+        return player
+    }
+
     /// A recorder into `file`, ready to record: M4A (AAC), 16 kHz, one channel, 32 kbps.
     /// Spoken questions and meetings use the same settings.
     func recorder(to file: URL) throws -> sending AVAudioRecorder {

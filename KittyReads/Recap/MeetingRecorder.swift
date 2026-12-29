@@ -205,18 +205,19 @@ final class PhoneClipPlayer: ClipPlayer {
 
     func play(_ file: URL, from start: TimeInterval, length: TimeInterval) async throws {
         player?.stop()
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .spokenAudio)
-        try session.setActive(true)
-        let player = try AVAudioPlayer(contentsOf: file)
+        // Away from the main thread (ticket 5.5).
+        try await AudioSession.shared.begin(.playback, mode: .spokenAudio)
+        defer { Task { await AudioSession.shared.end() } }
+        let player = try await AudioSession.shared.player(contentsOf: file)
+        // Stopped while the voice got ready.
+        if Task.isCancelled { return }
+        // Only one bit plays: the newest.
+        self.player?.stop()
         self.player = player
         player.currentTime = min(start, max(0, player.duration - 0.5))
         defer {
             player.stop()
-            if self.player === player {
-                self.player = nil
-                try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            }
+            if self.player === player { self.player = nil }
         }
         guard player.play() else { throw AppError.other("The voice didn't play.") }
         // Stops at the end of the bit, or when the task is cancelled.
