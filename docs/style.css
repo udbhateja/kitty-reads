@@ -1,0 +1,264 @@
+/* Kitty Reads website. Cut Paper, from DESIGN.md. No scripts, nothing from other sites. */
+@font-face{font-family:"Anek Latin";src:url("fonts/anek-latin.woff2") format("woff2");font-weight:400 800;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url("fonts/atkinson-hyperlegible-next.woff2") format("woff2");font-weight:400 700;font-display:swap}
+
+/* TOKENS: the names in DESIGN.md, section 1 */
+:root{
+  color-scheme:light dark;
+  --page:#FFF6E5;--ink:#14163F;--ink-soft:#565A7E;--quiet:#F6E6C8;--line:#D8C39A;--track:#E8D8B8;
+  --blue-header:#1D3FC4;--blue-button:#1D3FC4;--blue-text:#1D3FC4;--blue-small:#1D3FC4;
+  --pink-action:#D91C60;--book-yellow:#FFD24A;--on-yellow:#14163F;--on-color:#FFF6E5;
+  --my-message:#14163F;--on-my-message:#FFF6E5;--paper-shadow:rgba(11,21,96,.22);
+  --friend-1:#14163F;--friend-1-pupil:#14163F;--friend-2:#D91C60;--friend-3:#CFE0FF;--friend-eye:#FFF6E5;
+  --sun:#FFC51F;--book-pages:#FFF6E5;--book-cover:#F57A1F;--dim:1;
+}
+@media (prefers-color-scheme:dark){:root{
+  --page:#15172B;--ink:#E8DCC5;--ink-soft:#B0A999;--quiet:#262945;--line:#474C78;--track:#33365A;
+  --blue-header:#20369C;--blue-button:#304ECC;--blue-text:#9DB0FF;--blue-small:#7F97FF;
+  --pink-action:#B91650;--book-yellow:#D9A93E;--on-yellow:#15172B;--on-color:#E8DCC5;
+  --my-message:#DCCFB5;--on-my-message:#15172B;--paper-shadow:rgba(0,0,0,.45);
+  --friend-1:#DCCFB5;--friend-1-pupil:#15172B;--friend-2:#CC1A5A;--friend-3:#C3D3F0;--friend-eye:#F0F0F0;
+  --sun:#D9A93E;--book-pages:#15172B;--book-cover:#E6731D;--dim:.94;
+}}
+/* END TOKENS */
+
+/* On iPhone, follow the text size the reader picked in Settings. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-behavior:smooth}
+@supports (font:-apple-system-body) and (-webkit-touch-callout:none){html{font:-apple-system-body}}
+body{margin:0;background:var(--page)}
+/* Safari on iPhone colours the strip behind the clock from what is fixed at the top. This keeps it blue on every page. */
+.top-line{display:none}
+@supports (-webkit-touch-callout:none){.top-line{display:block;position:fixed;z-index:9;top:0;left:0;right:0;height:8px;background:var(--blue-header)}}
+
+.kr{container-type:inline-size;overflow-x:clip;background:var(--page);color:var(--ink);
+  font-family:"Anek Latin","Fira Sans",system-ui,sans-serif;font-size:1.125rem;line-height:1.45;font-weight:500}
+.kr *,.kr *::before,.kr *::after{box-sizing:border-box}
+.kr h1,.kr h2,.kr h3,.kr p,.kr ul,.kr ol,.kr dl,.kr dd,.kr figure{margin:0;padding:0}
+.kr ul,.kr ol{list-style:none}
+.kr h1,.kr h2,.kr h3{font-weight:800;line-height:1.1;text-wrap:balance;overflow-wrap:break-word}
+.kr p{text-wrap:pretty}
+.kr img{display:block;max-width:100%}
+.kr a{color:var(--blue-text);text-decoration-thickness:2px;text-underline-offset:.18em}
+.kr a:hover{text-decoration-thickness:4px}
+.kr a:focus-visible{outline:3px solid var(--blue-small);outline-offset:3px}
+.kr .on-blue a:focus-visible{outline-color:var(--on-color)}
+.kr .wrap{width:100%;max-width:75rem;margin:0 auto;padding-left:24px;padding-right:24px}
+.kr .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.kr .skip{position:absolute;left:24px;top:0;transform:translateY(-200%);z-index:9;padding:12px 16px;background:var(--page);color:var(--blue-text)}
+.kr .skip:focus{transform:translateY(12px)}
+
+/* The reader's progress bar, for this page. Shows only where CSS can move it. */
+.progress{display:none}
+@supports (animation-timeline:scroll()){@media (prefers-reduced-motion:no-preference){
+  .progress{display:block;position:fixed;z-index:10;left:0;right:0;top:0;height:8px;background:var(--blue-header)}
+  .progress span{display:block;height:100%;background:var(--friend-3);transform-origin:0 0;animation:read linear both;animation-timeline:scroll(root)}
+}}
+@keyframes read{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+
+/* Buttons */
+.kr .btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:10px 24px;
+  font-size:1.25rem;line-height:1.25;font-weight:800;text-decoration:none;text-align:center;color:var(--on-color)}
+.kr .btn svg{flex:none;width:1em;height:1em}
+.kr .btn:active{opacity:.85}
+.kr .btn:hover{text-decoration:underline;text-decoration-thickness:3px}
+.kr .btn-main{background:var(--pink-action);clip-path:polygon(0 4%,99% 0,100% 95%,1% 100%)}
+.kr .btn-line{position:relative;isolation:isolate;background:var(--on-color);clip-path:polygon(1% 0,100% 5%,99% 100%,0 95%)}
+.kr .btn-line::before{content:"";position:absolute;z-index:-1;inset:2.5px;background:var(--blue-header);clip-path:polygon(1% 0,100% 5%,99% 100%,0 95%)}
+.kr .btn-main:focus-visible,.kr .btn-line:focus-visible{outline:none;text-decoration:underline;text-decoration-thickness:4px;box-shadow:inset 0 0 0 5px var(--on-color)}
+
+/* Top of the page: everyone peeks over the book */
+.kr .hero{position:relative;background:var(--blue-header);color:var(--on-color)}
+.kr .hero .wrap{padding-top:28px;position:relative;z-index:2}
+.kr .brand{font-size:1.375rem;line-height:1.2;font-weight:800}
+.kr .hero h1{margin-top:22px;font-size:min(2.625rem,10.6cqw);line-height:1.04;letter-spacing:-.01em}
+.kr .hero .lead{margin-top:14px;font-size:1.1875rem;line-height:1.38}
+.kr .actions{display:flex;flex-direction:column;gap:10px;margin-top:20px}
+.kr .soon{margin-top:14px;font-weight:700}
+.kr .peek{position:relative;margin-top:10px;padding-bottom:calc(40px - .06*min(104cqw,540px))}
+.kr .peek-art{display:block;overflow:visible;width:104%;max-width:540px;margin:0 auto 0 -2%}
+.kr .peek-art .body{stroke:var(--on-color);stroke-width:6;stroke-linejoin:miter;paint-order:stroke}
+.kr .book-top{position:absolute;z-index:3;left:0;bottom:-1px;width:100%;height:46px}
+
+/* The demo video. Our own file, so nothing loads from another site. */
+.kr .demo{padding-top:34px}
+.kr .demo .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.kr .film{width:100%;max-width:310px;padding:4px;background:var(--on-color);box-shadow:5px 6px 0 var(--paper-shadow)}
+.kr .film video{display:block;width:100%;height:auto;aspect-ratio:886/1920;background:var(--blue-header)}
+
+/* Torn edges and paper shadows on the pictures. They are small strips in the page color, drawn over a plain picture.
+   Don't use clip-path or filter on something this big: it makes scrolling jerky in Firefox.
+   If the page color or the shadow changes in the tokens, change it here too. */
+:root{
+  --tear-top:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1 100 6' preserveAspectRatio='none'%3E%3Cpath fill='%23FFF6E5' d='M0 0L23 4L49 0L77 5L100 1V-1H0Z'/%3E%3C/svg%3E");
+  --tear-bottom:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 12' preserveAspectRatio='none'%3E%3Cpath fill='%23FFF6E5' d='M0 2L23 6L49 0L77 7L100 2V12H0Z'/%3E%3Cpath fill='%230B1560' fill-opacity='.22' d='M0 2L23 6L49 0L77 7L100 2V7L77 12L49 5L23 11L0 7Z'/%3E%3C/svg%3E");
+  --shot-bottom:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 101.5 19' preserveAspectRatio='none'%3E%3Cpath fill='%23FFF6E5' d='M0 3L23 11L49 0L77 13L99.2 1V0H101.5V19H0Z'/%3E%3Cpath fill='%230B1560' fill-opacity='.22' d='M1.5 3.5L23 11L49 0L77 13L99.2 1V0H100.7V7L78.5 19L50.5 6L24.5 17L1.5 9Z'/%3E%3C/svg%3E");
+  --shot-right:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2.3 100' preserveAspectRatio='none'%3E%3Cpath fill='%23FFF6E5' d='M.8 0L0 100H2.3V0Z'/%3E%3Cpath fill='%230B1560' fill-opacity='.22' d='M.8 1.6L0 100H1.5L2.3 1.6Z'/%3E%3C/svg%3E");
+  --shot-left:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 .8 100' preserveAspectRatio='none'%3E%3Cpath fill='%23FFF6E5' d='M0 0H.8L0 100Z'/%3E%3C/svg%3E");
+  --shot-top:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 .7' preserveAspectRatio='none'%3E%3Cpath fill='%23FFF6E5' d='M0 0H100V.7Z'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme:dark){:root{
+  --tear-top:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1 100 6' preserveAspectRatio='none'%3E%3Cpath fill='%2315172B' d='M0 0L23 4L49 0L77 5L100 1V-1H0Z'/%3E%3C/svg%3E");
+  --tear-bottom:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 12' preserveAspectRatio='none'%3E%3Cpath fill='%2315172B' d='M0 2L23 6L49 0L77 7L100 2V12H0Z'/%3E%3Cpath fill='%23000' fill-opacity='.45' d='M0 2L23 6L49 0L77 7L100 2V7L77 12L49 5L23 11L0 7Z'/%3E%3C/svg%3E");
+  --shot-bottom:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 101.5 19' preserveAspectRatio='none'%3E%3Cpath fill='%2315172B' d='M0 3L23 11L49 0L77 13L99.2 1V0H101.5V19H0Z'/%3E%3Cpath fill='%23000' fill-opacity='.45' d='M1.5 3.5L23 11L49 0L77 13L99.2 1V0H100.7V7L78.5 19L50.5 6L24.5 17L1.5 9Z'/%3E%3C/svg%3E");
+  --shot-right:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2.3 100' preserveAspectRatio='none'%3E%3Cpath fill='%2315172B' d='M.8 0L0 100H2.3V0Z'/%3E%3Cpath fill='%23000' fill-opacity='.45' d='M.8 1.6L0 100H1.5L2.3 1.6Z'/%3E%3C/svg%3E");
+  --shot-left:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 .8 100' preserveAspectRatio='none'%3E%3Cpath fill='%2315172B' d='M0 0H.8L0 100Z'/%3E%3C/svg%3E");
+  --shot-top:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 .7' preserveAspectRatio='none'%3E%3Cpath fill='%2315172B' d='M0 0H100V.7Z'/%3E%3C/svg%3E");
+}}
+.kr .scene::before,.kr .scene::after,.kr .title-shadow::after,.kr .paper::before,.kr .paper::after,.kr .edge::before{content:"";position:absolute;z-index:1;pointer-events:none;background:0 0/100% 100% no-repeat}
+.kr .scene::before{left:0;right:0;top:-1px;height:6px;background-image:var(--tear-top)}
+.kr .scene::after,.kr .title-shadow::after{left:0;right:0;bottom:-5px;height:12px;background-image:var(--tear-bottom)}
+.kr .paper::before{left:99.2%;right:-5px;top:0;bottom:13px;background-image:var(--shot-right)}
+.kr .paper::after{left:0;right:-5px;bottom:-6px;height:19px;background-image:var(--shot-bottom)}
+.kr .edge::before{inset:0;background:var(--shot-left) 0 0/.8% 100% no-repeat,var(--shot-top) 0 0/100% .7% no-repeat}
+@media (prefers-color-scheme:dark){.kr .scene-paper{background:#000}.kr .shot .edge{background:linear-gradient(#000,#000) content-box,var(--on-color)}}
+
+/* Chapters */
+.kr .chapter{padding-top:38px}
+.kr .scene{position:relative;height:max(170px,20.3cqw)}
+.kr .scene-paper{position:absolute;inset:0;overflow:hidden}
+.kr .scene img{width:100%;height:100%;object-fit:cover;object-position:100% 100%;opacity:var(--dim)}
+.kr .num{position:absolute;left:24px;bottom:max(14px,1.8cqw);font-size:max(150px,18cqw);line-height:.72;font-weight:800;color:#FFC51F;text-shadow:5px 5px 0 rgba(11,21,96,.28)}
+.kr .num.pink{color:#D91C60}
+.kr .chapter .wrap{padding-top:28px;display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+.kr .words{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start}
+.kr .words h2{font-size:min(2.25rem,11cqw);margin-bottom:2px}
+.kr .words h3,.kr .side h3{font-size:1.3125rem;line-height:1.24;margin-top:10px}
+.kr .side{display:grid;grid-template-columns:minmax(0,1fr);gap:26px;align-content:start;min-width:0}
+.kr figcaption,.kr .hint{font-size:.9375rem;line-height:1.35;font-weight:400;color:var(--ink-soft)}
+.kr .hint{text-wrap:pretty}
+
+/* A piece of a real screenshot, torn out of the app */
+.kr .shot{display:grid;gap:14px;justify-items:start}
+.kr .shot .paper{position:relative;isolation:isolate;display:block;width:100%;max-width:310px}
+.kr .shot .edge{display:block;padding:4px;background-color:var(--on-color)}
+.kr .shot img{width:100%;height:auto;object-fit:cover;opacity:var(--dim)}
+.kr .shot .scrap{max-width:440px}
+
+/* Invite code */
+.kr .code{display:flex;gap:8px;margin-bottom:10px}
+.kr .code span{flex:0 1 3.125rem;min-width:0;height:max(60px,min(3.75rem,17cqw));display:grid;place-items:center;background:var(--quiet);font-size:min(2.125rem,9cqw);line-height:1;font-weight:800;clip-path:polygon(4% 0,100% 4%,96% 100%,0 96%)}
+.kr .code span:nth-child(3n+2){clip-path:polygon(0 5%,97% 0,100% 95%,5% 100%)}
+.kr .code span:nth-child(3n){clip-path:polygon(3% 3%,100% 0,97% 97%,0 100%)}
+
+/* AI members, as the app's member tabs */
+.kr .members{display:grid;grid-template-columns:repeat(3,1fr);margin:6px 0 2px}
+.kr .members li{display:grid;justify-items:center;gap:6px;padding:14px 4px 12px;background:var(--quiet);font-size:min(1.1875rem,7.6cqw);line-height:1.2;font-weight:800}
+.kr .members li+li{border-left:1px solid var(--line)}
+.kr .members img{width:72px;height:72px;filter:drop-shadow(1px 0 0 var(--on-color)) drop-shadow(-1px 0 0 var(--on-color)) drop-shadow(0 1px 0 var(--on-color)) drop-shadow(0 -1px 0 var(--on-color)) drop-shadow(3px 4px 0 var(--paper-shadow))}
+.kr .langs{font-size:1.5rem;line-height:1.28;font-weight:800;color:var(--blue-text)}
+
+/* Chapter list: this page keeps its own names hidden */
+.kr .list{border-top:1px solid var(--line)}
+.kr .list li{display:flex;align-items:center;gap:16px;min-height:58px;padding:8px 14px;border-bottom:1px solid var(--line);font-size:1.1875rem;line-height:1.25;font-weight:600}
+.kr .list b{flex:none;min-width:1.1em;font-size:1.5rem;line-height:1;font-weight:800;color:var(--blue-small)}
+.kr .list a{flex:1;display:flex;align-items:center;min-height:44px;color:inherit}
+.kr .list .here{background:var(--blue-button);color:var(--on-color);border-color:transparent;clip-path:polygon(0 3%,99.4% 0,100% 97%,.6% 100%)}
+.kr .list .here b{color:inherit}
+.kr .list .later b{color:var(--ink-soft)}
+.kr .bar{display:block;height:16px;background:var(--track);clip-path:polygon(0 8%,99% 0,100% 90%,1% 100%)}
+
+/* Sample chat */
+.kr .chat{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;font-size:1.25rem;line-height:1.36}
+.kr .top{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:4px;font-size:1rem;line-height:1.25;font-weight:600}
+.kr .top small{font-size:.9375rem;font-weight:400;color:var(--ink-soft)}
+.kr .tile{flex:none;display:grid;place-items:center;width:1.875rem;height:1.875rem;font-size:1.1875rem;line-height:1;font-weight:800;clip-path:polygon(4% 0,100% 5%,95% 100%,0 96%);opacity:var(--dim)}
+.kr .mine{justify-self:end;max-width:88%;margin-right:-24px;padding:12px 24px 12px 28px;background:var(--my-message);color:var(--on-my-message);font-weight:700;clip-path:polygon(0 0,100% 3%,100% 100%,8px 97%)}
+.kr .band{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px 8px;min-height:38px;margin:0 0 8px -24px;padding:4px 24px 4px 24px;background:var(--blue-header);color:var(--on-color);font-size:1rem;line-height:1.25;font-weight:600;clip-path:polygon(0 0,100% 4%,calc(100% - 7px) 100%,0 97%)}
+.kr .band small{font-size:.9375rem;font-weight:400}
+.kr .band img{width:30px;height:30px;filter:drop-shadow(1px 0 0 var(--on-color)) drop-shadow(-1px 0 0 var(--on-color)) drop-shadow(0 1px 0 var(--on-color)) drop-shadow(0 -1px 0 var(--on-color))}
+.kr .quote{display:table;max-width:100%;margin:10px 0 0 -24px;padding:12px 32px 12px 24px;background:var(--book-yellow);color:var(--on-yellow);font:400 1rem/1.4 "Atkinson Hyperlegible Next",Verdana,sans-serif;clip-path:polygon(0 1%,100% 0,calc(100% - 8px) 100%,0 97%)}
+.kr .quote b{display:block;font:800 1rem/1.25 "Anek Latin","Fira Sans",sans-serif}
+.kr .hidden .bar{height:14px;margin-top:8px;max-width:300px}
+.kr .hidden .bar+.bar{max-width:200px}
+.kr .hidden .hint{margin-top:8px}
+
+.kr .recap{display:grid;gap:14px;font-size:1.25rem;line-height:1.36}
+
+/* Made with Sarvam AI */
+.kr .made{margin-top:72px;padding:52px 0 60px;background:var(--quiet);clip-path:polygon(0 5px,23% 9px,49% 3px,77% 9px,100% 4px,100% 100%,0 100%)}
+.kr .made .wrap{display:grid;gap:26px}
+.kr .made h2{font-size:min(2.25rem,11cqw)}
+.kr .made dl{display:grid}
+.kr .made dl div{padding:14px 0;border-top:1px solid var(--line)}
+.kr .made dt{font-size:1.3125rem;line-height:1.24;font-weight:800}
+
+/* Back cover */
+.kr .back{position:relative;padding:58px 0 40px;background:var(--blue-header);color:var(--on-color)}
+.kr .back .edge-top{position:absolute;left:0;top:-1px;width:100%;height:24px}
+.kr .back h2{font-size:min(2.25rem,11cqw)}
+.kr .back .end p{margin-top:12px;max-width:34rem}
+.kr .back a:not(.btn){color:var(--on-color)}
+.kr .foot{display:flex;flex-wrap:wrap;gap:4px 26px;margin-top:40px}
+.kr .foot a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+.kr .foot a[aria-current]{text-decoration:none}
+
+/* Privacy, Terms and Support */
+.kr .title{background:var(--blue-header);color:var(--on-color);padding-bottom:34px}
+.kr .title-shadow{position:relative}
+.kr .title .wrap{padding-top:20px}
+.kr .home{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-left:-6px;font-size:1.1875rem;font-weight:800;text-decoration:none}
+.kr .title .home{color:var(--on-color)}
+.kr .home:hover{text-decoration:underline}
+.kr .home svg{width:1.25em;height:1.25em}
+.kr .title h1{margin-top:14px;font-size:min(3rem,14cqw)}
+.kr .title .date{margin-top:8px;font-size:1rem}
+.kr .doc{padding-top:32px;padding-bottom:64px;font-size:1.1875rem;line-height:1.55;font-weight:400}
+.kr .doc .intro{max-width:38rem;font-size:1.3125rem;line-height:1.45;font-weight:500}
+.kr .doc .intro+.intro{margin-top:12px}
+.kr .doc section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-top:28px;margin-top:28px;border-top:1px solid var(--line)}
+.kr .doc h2{font-size:1.625rem;line-height:1.2}
+.kr .doc .text{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;max-width:38rem;min-width:0;overflow-wrap:anywhere}
+.kr .doc ul{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+.kr .doc li{position:relative;padding-left:26px}
+.kr .doc li::before{content:"";position:absolute;left:2px;top:.5em;width:10px;height:10px;background:var(--blue-small);clip-path:polygon(8% 0,100% 12%,90% 100%,0 88%)}
+.kr .doc strong{font-weight:700}
+.kr .doc .short{margin-left:-24px;margin-right:-24px;padding:24px;border-top:0;background:var(--quiet);clip-path:polygon(0 0,100% 6px,calc(100% - 6px) 100%,0 calc(100% - 5px))}
+.kr .doc .short+section{border-top:0;padding-top:0}
+.kr .doc .qa h3{font-size:1.25rem;line-height:1.3}
+.kr .doc .qa p{margin-top:4px}
+.kr .doc .faq{gap:24px}
+
+/* Very large text on a phone: the headline keeps growing */
+@container (max-width:18rem){.kr .hero h1{font-size:14cqw}}
+
+/* Wide: rem, so large text goes back to one column */
+@container (min-width:40rem){
+  .kr .wrap{padding-left:40px;padding-right:40px}
+  .kr .actions{flex-direction:row;flex-wrap:wrap}
+  .kr .num{left:40px}
+  .kr .doc .short{margin-left:-40px;margin-right:0;padding-left:40px}
+  .kr .made dl div{display:grid;grid-template-columns:13rem 1fr;gap:20px;align-items:baseline}
+}
+@container (min-width:58rem){
+  .kr .hero .wrap{padding-top:36px}
+  .kr .hero .text{width:50%;padding-bottom:104px}
+  .kr .hero h1{margin-top:44px;font-size:4.25rem;line-height:1}
+  .kr .hero .lead{margin-top:20px;font-size:1.375rem;max-width:30rem}
+  .kr .actions{margin-top:28px}
+  .kr .peek{position:absolute;margin:0;left:0;right:0;bottom:0;height:100%;overflow:hidden}
+  .kr .peek-art{position:absolute;right:max(0px,calc(50cqw - 43rem));bottom:30px;width:50cqw;max-width:43rem;margin:0}
+  .kr .shot .paper{max-width:360px}
+  .kr .side .shot{justify-items:center}
+  .kr .book-top{height:72px}
+  .kr .demo{padding-top:64px}
+  .kr .demo .wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:72px;align-items:center}
+  .kr .film{justify-self:center}
+  .kr .chapter{padding-top:72px}
+  .kr .num{left:max(40px,calc(50cqw - 37.5rem + 40px))}
+  .kr .chapter .wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:72px;padding-top:48px}
+  .kr .words{gap:18px;font-size:1.25rem}
+  .kr .words h2,.kr .made h2,.kr .back h2{font-size:3rem}
+  .kr .words p{max-width:31rem}
+  .kr .mine{max-width:calc(80% + max(40px,50cqw - 37.5rem + 40px));margin-right:calc(-1*max(40px,50cqw - 37.5rem + 40px));padding-right:max(40px,calc(50cqw - 37.5rem + 40px))}
+  .kr .band,.kr .quote{margin-left:0}
+  .kr .band{clip-path:polygon(0 3%,100% 0,calc(100% - 7px) 100%,4px 97%)}
+  .kr .quote{clip-path:polygon(0 2%,100% 0,calc(100% - 8px) 100%,5px 97%)}
+  .kr .made{margin-top:104px;padding:80px 0 88px}
+  .kr .made .wrap{grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:72px}
+  .kr .back{padding:84px 0 48px}
+  .kr .doc{padding-top:48px;padding-bottom:96px}
+  .kr .doc section{grid-template-columns:18rem minmax(0,38rem);gap:56px;padding-top:36px;margin-top:36px}
+  .kr .doc .short{padding:36px 40px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{.top-line,.progress,.kr .demo,.kr .back{display:none}}
