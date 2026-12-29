@@ -123,6 +123,37 @@ struct VoiceTests {
         #expect(model.entries.isEmpty)
     }
 
+    /// The microphone starts away from the main thread (ticket 5.5), so it is on a moment after the tap.
+    @Test func sendingBeforeTheMicHasStartedSendsNothing() async {
+        let voice = FakeVoiceService()
+        let recorder = FakeVoiceRecorder()
+        let model = chat(voice: voice, recorder: recorder)
+        await model.load()
+
+        model.talkTapped()
+        model.talkTapped()
+        #expect(model.note == .heardNothing)
+        #expect(model.talkBar == .ready)
+        await model.talk.started()
+        #expect(!recorder.isRecording)
+        #expect(voice.hearCount == 0)
+    }
+
+    @Test func throwingAwayWhileTheMicStartsLeavesItOff() async {
+        let voice = FakeVoiceService()
+        let recorder = FakeVoiceRecorder()
+        let model = chat(voice: voice, recorder: recorder)
+        await model.load()
+
+        model.talkTapped()
+        model.cancelTalking()
+        await model.talk.started()
+        #expect(!recorder.isRecording)
+        #expect(model.talkBar == .ready)
+        #expect(model.note == nil)
+        #expect(voice.hearCount == 0)
+    }
+
     @Test func slidingOffTheBarThrowsTheRecordingAway() async {
         let voice = FakeVoiceService()
         let model = chat(voice: voice)
