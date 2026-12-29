@@ -144,11 +144,30 @@ struct VoiceTests {
         let recorder = FakeVoiceRecorder()
         let model = chat(voice: voice, recorder: recorder)
         await model.load()
+        // The X lands while the microphone gets ready.
+        recorder.whileStarting = { model.cancelTalking() }
 
         model.talkTapped()
-        model.cancelTalking()
         await model.talk.started()
         #expect(!recorder.isRecording)
+        #expect(model.talkBar == .ready)
+        // Thrown away, not "That didn't work".
+        #expect(model.note == nil)
+        #expect(voice.hearCount == 0)
+    }
+
+    @Test func aMicThatComesOnJustAsItIsThrownAwayIsTurnedOff() async {
+        let voice = FakeVoiceService()
+        let recorder = FakeVoiceRecorder()
+        recorder.ignoresCancel = true
+        let model = chat(voice: voice, recorder: recorder)
+        await model.load()
+        recorder.whileStarting = { model.cancelTalking() }
+
+        model.talkTapped()
+        await model.talk.started()
+        #expect(!recorder.isRecording)
+        #expect(recorder.cancelCount == 1)
         #expect(model.talkBar == .ready)
         #expect(model.note == nil)
         #expect(voice.hearCount == 0)

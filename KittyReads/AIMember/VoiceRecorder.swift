@@ -134,6 +134,10 @@ final class FakeVoiceRecorder: VoiceRecorder {
     var recording: VoiceRecording
     /// Makes `start` fail, like a microphone that is busy.
     var startError: AppError?
+    /// Runs while `start` gets the microphone ready, where the real one waits for the audio session.
+    var whileStarting: (@MainActor () -> Void)?
+    /// The microphone comes on even when the task was cancelled while it got ready.
+    var ignoresCancel = false
     private(set) var isRecording = false
     private(set) var askCount = 0
     private(set) var cancelCount = 0
@@ -157,6 +161,8 @@ final class FakeVoiceRecorder: VoiceRecorder {
     func start() async throws {
         try Task.checkCancellation()
         if let startError { throw startError }
+        whileStarting?()
+        if !ignoresCancel { try Task.checkCancellation() }
         isRecording = true
     }
 
