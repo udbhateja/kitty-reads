@@ -140,7 +140,8 @@ To change them, edit `LIMITS` in [`supabase/functions/_shared/server.ts`](supaba
 ## Known limits
 
 - The meeting recap is in person only: one phone records the room.
-- PDFs have no AI member.
-- Some editions show fewer chapters than the book has.
-- Close languages can mix: a Bengali or Gujarati question is sometimes answered in Hindi.
+- PDFs have no quiz, and no Ask or Translate on a selected line.
+- Scanned PDFs have no AI member, only **Read page**.
+- A few books still get the wrong chapter list.
+- Close languages can mix: a short Bengali question is sometimes answered in Hindi.
 - In Indian-language quizzes, a choice can stay in English.
