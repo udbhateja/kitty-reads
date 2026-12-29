@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import KittyReads
@@ -143,6 +144,30 @@ struct RecapShapeTests {
         #expect(recaps.first?.chapter == 9)
         #expect(recaps.first?.people.first?.points == ["One.", "Two."])
         #expect(recaps.first?.seconds == nil)
+    }
+}
+
+// MARK: - A phone call while recording (ticket 5.5)
+
+struct MeetingInterruptionTests {
+    private func note(_ type: AVAudioSession.InterruptionType, _ options: AVAudioSession.InterruptionOptions? = nil) -> [AnyHashable: Any] {
+        var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
+        if let options { info[AVAudioSessionInterruptionOptionKey] = options.rawValue }
+        return info
+    }
+
+    @Test func goesOnWhenTheCallEndsAndTheIPhoneSaysItMay() {
+        #expect(PhoneMeetingRecorder.resumes(after: note(.ended, .shouldResume)))
+    }
+
+    @Test func staysPausedWhenTheIPhoneDoesntSaySo() {
+        #expect(!PhoneMeetingRecorder.resumes(after: note(.ended)))
+        #expect(!PhoneMeetingRecorder.resumes(after: note(.ended, [])))
+    }
+
+    @Test func doesNothingWhenACallBegins() {
+        #expect(!PhoneMeetingRecorder.resumes(after: note(.began)))
+        #expect(!PhoneMeetingRecorder.resumes(after: nil))
     }
 }
 

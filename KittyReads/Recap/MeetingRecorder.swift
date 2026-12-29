@@ -88,11 +88,19 @@ final class PhoneMeetingRecorder: MeetingRecorder {
         // A phone call pauses the recording. It goes on when the call ends.
         interruptions = Task { [weak self] in
             for await note in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification) {
-                let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
-                    .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
-                if type == .ended { await self?.resume() }
+                if Self.resumes(after: note.userInfo) { await self?.resume() }
             }
         }
+    }
+
+    /// Whether the recording goes on after an interruption: only when it has ended and the
+    /// iPhone says it may. The iPhone pauses the recording by itself when one begins.
+    nonisolated static func resumes(after info: [AnyHashable: Any]?) -> Bool {
+        let type = (info?[AVAudioSessionInterruptionTypeKey] as? UInt)
+            .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+        guard type == .ended else { return false }
+        let options = AVAudioSession.InterruptionOptions(rawValue: info?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+        return options.contains(.shouldResume)
     }
 
     func stop() -> MeetingAudio {
@@ -116,7 +124,12 @@ final class PhoneMeetingRecorder: MeetingRecorder {
             try await AudioSession.shared.resume()
             // Still the same meeting, and not stopped meanwhile.
             guard self.recorder === recorder else { return }
-            recorder.record()
+            // After a pause the limit counts the whole file, the part before the call too,
+            // so the meeting stays under 10 minutes. Plain record() would drop the limit.
+            guard recorder.record(forDuration: RecapRules.longest) else {
+                Self.log.error("Recording didn't go on after a call.")
+                return
+            }
         } catch {
             Self.log.error("Recording didn't go on after a call: \(error)")
         }
