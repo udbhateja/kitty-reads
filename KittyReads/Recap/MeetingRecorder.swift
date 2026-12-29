@@ -56,7 +56,7 @@ final class PhoneMeetingRecorder: MeetingRecorder {
 
     func start(to file: URL) async throws {
         cancel()
-        try await AudioSession.shared.begin(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try await AudioSession.shared.begin(.recording)
         let recorder: AVAudioRecorder
         do {
             recorder = try await AudioSession.shared.recorder(to: file)
@@ -140,7 +140,7 @@ final class PhoneMeetingRecorder: MeetingRecorder {
 
     /// Away from the main thread, like `begin`. The microphone has already stopped.
     private func endSession() {
-        Task { await AudioSession.shared.end() }
+        Task { await AudioSession.shared.end(.recording) }
     }
 }
 
@@ -206,8 +206,8 @@ final class PhoneClipPlayer: ClipPlayer {
     func play(_ file: URL, from start: TimeInterval, length: TimeInterval) async throws {
         player?.stop()
         // Away from the main thread (ticket 5.5).
-        try await AudioSession.shared.begin(.playback, mode: .spokenAudio)
-        defer { Task { await AudioSession.shared.end() } }
+        try await AudioSession.shared.begin(.playing)
+        defer { Task { await AudioSession.shared.end(.playing) } }
         let player = try await AudioSession.shared.player(contentsOf: file)
         // Stopped while the voice got ready.
         if Task.isCancelled { return }

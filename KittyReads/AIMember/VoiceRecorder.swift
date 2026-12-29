@@ -57,7 +57,7 @@ final class PhoneVoiceRecorder: VoiceRecorder {
 
     func start() async throws {
         cancel()
-        try await AudioSession.shared.begin(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try await AudioSession.shared.begin(.recording)
         let recorder: AVAudioRecorder
         do {
             recorder = try await AudioSession.shared.recorder(to: file)
@@ -121,7 +121,7 @@ final class PhoneVoiceRecorder: VoiceRecorder {
 
     /// Away from the main thread, like `begin`. The microphone has already stopped.
     private func endSession() {
-        Task { await AudioSession.shared.end() }
+        Task { await AudioSession.shared.end(.recording) }
     }
 }
 

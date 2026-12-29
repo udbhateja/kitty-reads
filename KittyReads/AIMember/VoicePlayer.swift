@@ -20,7 +20,7 @@ final class PhoneVoicePlayer: NSObject, VoicePlayer, AVAudioPlayerDelegate {
     func play(_ audio: Data) async throws {
         stopNow()
         try Task.checkCancellation()
-        try await AudioSession.shared.begin(.playback, mode: .spokenAudio)
+        try await AudioSession.shared.begin(.playing)
         defer { endSession() }
         let player = try await AudioSession.shared.player(for: audio)
         // Stopped while the voice got ready.
@@ -67,7 +67,7 @@ final class PhoneVoicePlayer: NSObject, VoicePlayer, AVAudioPlayerDelegate {
 
     /// Away from the main thread, like `begin`. The sound has already stopped.
     private func endSession() {
-        Task { await AudioSession.shared.end() }
+        Task { await AudioSession.shared.end(.playing) }
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
