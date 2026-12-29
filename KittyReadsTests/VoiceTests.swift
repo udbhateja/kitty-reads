@@ -82,6 +82,7 @@ struct VoiceTests {
 
         model.talkPressed()
         model.talkReleased(inside: true) // a quick tap
+        await model.talk.started()
         #expect(model.talkBar == .tapped)
         #expect(recorder.isRecording)
         #expect(voice.hearCount == 0)
@@ -101,6 +102,7 @@ struct VoiceTests {
 
         model.talkTapped()
         #expect(model.talkBar == .tapped)
+        await model.talk.started()
         model.talkTapped()
         await model.talk.settled()
         #expect(voice.hearCount == 1)
@@ -113,11 +115,62 @@ struct VoiceTests {
         await model.load()
 
         model.talkTapped()
+        await model.talk.started()
         model.cancelTalking()
         #expect(model.talkBar == .ready)
         #expect(recorder.cancelCount == 1)
         #expect(voice.hearCount == 0)
         #expect(model.entries.isEmpty)
+    }
+
+    /// The microphone starts away from the main thread (ticket 5.5), so it is on a moment after the tap.
+    @Test func sendingBeforeTheMicHasStartedSendsNothing() async {
+        let voice = FakeVoiceService()
+        let recorder = FakeVoiceRecorder()
+        let model = chat(voice: voice, recorder: recorder)
+        await model.load()
+
+        model.talkTapped()
+        model.talkTapped()
+        #expect(model.note == .heardNothing)
+        #expect(model.talkBar == .ready)
+        await model.talk.started()
+        #expect(!recorder.isRecording)
+        #expect(voice.hearCount == 0)
+    }
+
+    @Test func throwingAwayWhileTheMicStartsLeavesItOff() async {
+        let voice = FakeVoiceService()
+        let recorder = FakeVoiceRecorder()
+        let model = chat(voice: voice, recorder: recorder)
+        await model.load()
+        // The X lands while the microphone gets ready.
+        recorder.whileStarting = { model.cancelTalking() }
+
+        model.talkTapped()
+        await model.talk.started()
+        #expect(!recorder.isRecording)
+        #expect(model.talkBar == .ready)
+        // Thrown away, not "That didn't work".
+        #expect(model.note == nil)
+        #expect(voice.hearCount == 0)
+    }
+
+    @Test func aMicThatComesOnJustAsItIsThrownAwayIsTurnedOff() async {
+        let voice = FakeVoiceService()
+        let recorder = FakeVoiceRecorder()
+        recorder.ignoresCancel = true
+        let model = chat(voice: voice, recorder: recorder)
+        await model.load()
+        recorder.whileStarting = { model.cancelTalking() }
+
+        model.talkTapped()
+        await model.talk.started()
+        #expect(!recorder.isRecording)
+        #expect(recorder.cancelCount == 1)
+        #expect(model.talkBar == .ready)
+        #expect(model.note == nil)
+        #expect(voice.hearCount == 0)
     }
 
     @Test func slidingOffTheBarThrowsTheRecordingAway() async {
@@ -160,6 +213,7 @@ struct VoiceTests {
         #expect(model.talkBar == .ready)
 
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         await model.talk.settled()
         await model.settled()
@@ -175,6 +229,7 @@ struct VoiceTests {
         model.quotedLine = line
 
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         await model.talk.settled()
         await model.settled()
@@ -189,6 +244,7 @@ struct VoiceTests {
         await model.load()
 
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         await model.talk.settled()
         await model.settled()
@@ -228,6 +284,7 @@ struct VoiceTests {
         #expect(model.talkBar == .ready)
 
         model.talkTapped()
+        await model.talk.started()
         #expect(recorder.isRecording)
         #expect(recorder.askCount == 1)
     }
@@ -276,6 +333,7 @@ struct VoiceTests {
         await model.load()
 
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         #expect(model.note == .heardNothing)
         #expect(model.talkBar == .ready)
@@ -289,6 +347,7 @@ struct VoiceTests {
         await model.load()
 
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         #expect(model.note == .heardNothing)
         #expect(voice.hearCount == 0)
@@ -300,6 +359,7 @@ struct VoiceTests {
         await model.load()
 
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         await model.talk.settled()
         #expect(model.note == .heardNothing)
@@ -315,6 +375,7 @@ struct VoiceTests {
         await model.load()
 
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         await model.talk.settled()
         #expect(model.note == .talkDidntWork)
@@ -329,6 +390,7 @@ struct VoiceTests {
         await model.load()
 
         model.talkPressed()
+        await model.talk.started()
         #expect(model.talkBar == .ready)
         #expect(model.note == .talkDidntWork)
     }
@@ -338,6 +400,7 @@ struct VoiceTests {
         await model.load()
 
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         await model.talk.settled()
         #expect(model.talkBar == .dailyLimit)
@@ -354,6 +417,7 @@ struct VoiceTests {
         #expect(model.talkBar == .offline)
         #expect(model.note == .offline)
         model.talkPressed()
+        await model.talk.started()
         #expect(!recorder.isRecording)
 
         model.isOnline = true
@@ -365,6 +429,7 @@ struct VoiceTests {
         let model = chat(recorder: recorder)
         await model.load()
         model.talkTapped()
+        await model.talk.started()
         model.pause()
         #expect(!recorder.isRecording)
         #expect(model.talkBar == .ready)
@@ -375,6 +440,7 @@ struct VoiceTests {
         let model = chat(recorder: recorder)
         await model.load()
         model.talkTapped()
+        await model.talk.started()
         model.show(.type)
         #expect(model.inputMode == .type)
         #expect(!recorder.isRecording)
@@ -553,6 +619,7 @@ struct VoiceTests {
         await askTyped(model)
         model.show(.talk)
         model.talkTapped()
+        await model.talk.started()
         #expect(recorder.isRecording)
 
         model.listen(to: model.entries[0])

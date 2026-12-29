@@ -103,6 +103,7 @@ struct ChatPairingTests {
         typeAndSend(model, "Who is Sir Charles?")
         model.show(.talk)
         model.talkTapped()
+        await model.talk.started()
         model.talkTapped()
         await model.talk.settled()
         await model.settled()
@@ -119,6 +120,7 @@ struct ChatPairingTests {
         await model.load()
 
         model.talkTapped()
+        await model.talk.started()
         model.cancelTalking()
         typeAndSend(model, "Who is Sir Charles?")
         await model.settled()

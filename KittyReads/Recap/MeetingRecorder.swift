@@ -16,8 +16,8 @@ protocol MeetingRecorder: AnyObject {
     var permission: MicPermission { get }
     /// Shows the iPhone's question about the microphone. True when the reader allows it.
     func askPermission() async -> Bool
-    /// Starts recording into `file`.
-    func start(to file: URL) throws
+    /// Starts recording into `file`. Throws `CancellationError` when the task is cancelled before it starts.
+    func start(to file: URL) async throws
     /// How long it has recorded so far.
     var elapsed: TimeInterval { get }
     /// Stops, and keeps the file.
@@ -54,21 +54,27 @@ final class PhoneMeetingRecorder: MeetingRecorder {
 
     var elapsed: TimeInterval { recorder?.currentTime ?? 0 }
 
-    func start(to file: URL) throws {
+    func start(to file: URL) async throws {
         cancel()
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-        try session.setActive(true)
-        let recorder = try AVAudioRecorder(url: file, settings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 16_000,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderBitRateKey: 32_000,
-        ])
-        recorder.isMeteringEnabled = true
-        guard recorder.record(forDuration: RecapRules.longest) else {
+        try await AudioSession.shared.begin(.recording)
+        let recorder: AVAudioRecorder
+        do {
+            recorder = try await AudioSession.shared.recorder(to: file)
+        } catch {
             endSession()
-            throw AppError.other("The microphone didn't start.")
+            throw error
+        }
+        do {
+            // Left while the microphone got ready.
+            try Task.checkCancellation()
+            recorder.isMeteringEnabled = true
+            guard recorder.record(forDuration: RecapRules.longest) else {
+                throw AppError.other("The microphone didn't start.")
+            }
+        } catch {
+            recorder.deleteRecording()
+            endSession()
+            throw error
         }
         self.recorder = recorder
         loudest = -160
@@ -82,11 +88,19 @@ final class PhoneMeetingRecorder: MeetingRecorder {
         // A phone call pauses the recording. It goes on when the call ends.
         interruptions = Task { [weak self] in
             for await note in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification) {
-                let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
-                    .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
-                if type == .ended { self?.resume() }
+                if Self.resumes(after: note.userInfo) { await self?.resume() }
             }
         }
+    }
+
+    /// Whether the recording goes on after an interruption: only when it has ended and the
+    /// iPhone says it may. The iPhone pauses the recording by itself when one begins.
+    nonisolated static func resumes(after info: [AnyHashable: Any]?) -> Bool {
+        let type = (info?[AVAudioSessionInterruptionTypeKey] as? UInt)
+            .flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+        guard type == .ended else { return false }
+        let options = AVAudioSession.InterruptionOptions(rawValue: info?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+        return options.contains(.shouldResume)
     }
 
     func stop() -> MeetingAudio {
@@ -104,11 +118,18 @@ final class PhoneMeetingRecorder: MeetingRecorder {
         finish()
     }
 
-    private func resume() {
+    private func resume() async {
         guard let recorder, !recorder.isRecording else { return }
         do {
-            try AVAudioSession.sharedInstance().setActive(true)
-            recorder.record()
+            try await AudioSession.shared.resume()
+            // Still the same meeting, and not stopped meanwhile.
+            guard self.recorder === recorder else { return }
+            // After a pause the limit counts the whole file, the part before the call too,
+            // so the meeting stays under 10 minutes. Plain record() would drop the limit.
+            guard recorder.record(forDuration: RecapRules.longest) else {
+                Self.log.error("Recording didn't go on after a call.")
+                return
+            }
         } catch {
             Self.log.error("Recording didn't go on after a call: \(error)")
         }
@@ -130,12 +151,9 @@ final class PhoneMeetingRecorder: MeetingRecorder {
         endSession()
     }
 
+    /// Away from the main thread, like `begin`. The microphone has already stopped.
     private func endSession() {
-        do {
-            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        } catch {
-            Self.log.error("Audio session didn't end: \(error)")
-        }
+        Task { await AudioSession.shared.end(.recording) }
     }
 }
 
@@ -163,7 +181,8 @@ final class FakeMeetingRecorder: MeetingRecorder {
         return allows
     }
 
-    func start(to file: URL) throws {
+    func start(to file: URL) async throws {
+        try Task.checkCancellation()
         if let startError { throw startError }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("fake m4a".utf8).write(to: file)
@@ -199,18 +218,19 @@ final class PhoneClipPlayer: ClipPlayer {
 
     func play(_ file: URL, from start: TimeInterval, length: TimeInterval) async throws {
         player?.stop()
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .spokenAudio)
-        try session.setActive(true)
-        let player = try AVAudioPlayer(contentsOf: file)
+        // Away from the main thread (ticket 5.5).
+        try await AudioSession.shared.begin(.playing)
+        defer { Task { await AudioSession.shared.end(.playing) } }
+        let player = try await AudioSession.shared.player(contentsOf: file)
+        // Stopped while the voice got ready.
+        if Task.isCancelled { return }
+        // Only one bit plays: the newest.
+        self.player?.stop()
         self.player = player
         player.currentTime = min(start, max(0, player.duration - 0.5))
         defer {
             player.stop()
-            if self.player === player {
-                self.player = nil
-                try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            }
+            if self.player === player { self.player = nil }
         }
         guard player.play() else { throw AppError.other("The voice didn't play.") }
         // Stops at the end of the bit, or when the task is cancelled.

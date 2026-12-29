@@ -48,6 +48,10 @@ final class TalkModel {
     private var pressedAt: Date?
     private var limitTimer: Task<Void, Never>?
     private var sending: Task<Void, Never>?
+    /// The microphone is starting. It starts away from the main thread (ticket 5.5).
+    private var starting: Task<Void, Never>?
+    /// Counts each start, so an older start that ends late never clears a newer one.
+    private var startCount = 0
 
     /// Shorter than this is a tap, as in the design.
     static let holdTime: TimeInterval = 0.35
@@ -121,6 +125,7 @@ final class TalkModel {
     /// The X, leaving the chat, or the app going to the background: throws the recording away.
     func cancel() {
         guard isRecording else { return }
+        starting?.cancel()
         recorder.cancel()
         stopTimer()
         phase = .ready
@@ -131,9 +136,15 @@ final class TalkModel {
         await sending?.value
     }
 
+    /// Waits for the microphone to start. For tests.
+    func started() async {
+        await starting?.value
+    }
+
     // MARK: Recording
 
     /// Starts recording, or asks for the microphone first. False when it didn't start.
+    /// The talk bar changes at once; the microphone is on a moment later.
     private func startRecording() -> Bool {
         refreshPermission()
         switch permission {
@@ -149,14 +160,25 @@ final class TalkModel {
         case .allowed:
             break
         }
-        do {
-            try recorder.start()
-        } catch {
-            Self.log.error("Recording didn't start: \(error)")
-            note = .didntWork
-            return false
-        }
         note = nil
+        startCount += 1
+        let number = startCount
+        starting = Task {
+            defer { if startCount == number { starting = nil } }
+            do {
+                try await recorder.start()
+            } catch {
+                // Thrown away or sent while it started: that is already handled.
+                guard !Task.isCancelled else { return }
+                Self.log.error("Recording didn't start: \(error)")
+                stopTimer()
+                note = .didntWork
+                phase = .ready
+                return
+            }
+            // Thrown away or sent just as it started.
+            if Task.isCancelled { recorder.cancel() }
+        }
         limitTimer = Task { [sleep] in
             do {
                 try await sleep(ServerLimits.voiceSeconds)
@@ -177,6 +199,14 @@ final class TalkModel {
     private func send() {
         guard isRecording else { return }
         stopTimer()
+        if let starting {
+            // So short that the microphone hadn't started yet.
+            starting.cancel()
+            recorder.cancel()
+            note = .heardNothing
+            phase = .ready
+            return
+        }
         let recording: VoiceRecording
         do {
             recording = try recorder.stop()
