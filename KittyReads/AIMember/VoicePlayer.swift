@@ -1,5 +1,4 @@
 import AVFoundation
-import OSLog
 
 /// Plays an answer's voice. The live one uses the iPhone's speaker; a fake in tests.
 @MainActor
@@ -18,17 +17,17 @@ final class PhoneVoicePlayer: NSObject, VoicePlayer, AVAudioPlayerDelegate {
     /// Counts each play, so a late stop for an older one never stops a newer one.
     private var playCount = 0
 
-    private static let log = Logger(subsystem: "app.kittyreads.bookclub", category: "Voice")
-
     func play(_ audio: Data) async throws {
         stopNow()
         try Task.checkCancellation()
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playback, mode: .spokenAudio)
-        try session.setActive(true)
+        try await AudioSession.shared.begin(.playback, mode: .spokenAudio)
         defer { endSession() }
+        let player = try await AudioSession.shared.player(for: audio)
+        // Stopped while the voice got ready.
+        try Task.checkCancellation()
+        // Only one voice plays: the newest.
+        stopNow()
 
-        let player = try AVAudioPlayer(data: audio)
         player.delegate = self
         self.player = player
         playCount += 1
@@ -66,13 +65,9 @@ final class PhoneVoicePlayer: NSObject, VoicePlayer, AVAudioPlayerDelegate {
         }
     }
 
+    /// Away from the main thread, like `begin`. The sound has already stopped.
     private func endSession() {
-        guard player == nil else { return }
-        do {
-            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        } catch {
-            Self.log.error("Audio session didn't end: \(error)")
-        }
+        Task { await AudioSession.shared.end() }
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
